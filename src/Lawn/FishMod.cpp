@@ -14,11 +14,17 @@
 #include "../SexyAppFramework/graphics/Image.h"
 #include "../SexyAppFramework/graphics/SharedImage.h"
 #include "../SexyAppFramework/paklib/PakInterface.h"
+#include "../SexyAppFramework/sound/MusicInterface.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // debug log: fishmod.log in the working directory
@@ -48,6 +54,11 @@ namespace FishMod
 {
 namespace
 {
+
+// Q弹曲库与商店状态（实现见文件后半「Q弹大肥鱼曲库」一节）
+static bool		sQtanPlaying = false;
+static bool		sShopOpen = false;
+static int32_t	Rate(int32_t theTicks);
 
 struct FrameSeq
 {
@@ -309,14 +320,19 @@ static Zombie* FindZombieAhead(Plant* thePlant, int32_t theMaxDistance)
 	return aBest;
 }
 
-// 大白饭强化期间伤害翻倍
+// 大白饭强化期间伤害翻倍；Q弹唱歌时全场伤害 x1.5
 static int BuffedDamage(Plant* thePlant, int theBaseDamage)
 {
+	int aDamage = theBaseDamage;
+	if (sQtanPlaying)
+	{
+		aDamage = (aDamage * 3) / 2;
+	}
 	if (thePlant != nullptr && thePlant->mFishBuff > 0)
 	{
-		return theBaseDamage * 2;
+		aDamage *= 2;
 	}
-	return theBaseDamage;
+	return aDamage;
 }
 
 static void UpdateBluefish(Plant* thePlant)
@@ -331,7 +347,7 @@ static void UpdateBluefish(Plant* thePlant)
 		return;
 	}
 
-	if (thePlant->mFishAux % 90 != 0)
+	if (thePlant->mFishAux % Rate(90) != 0)
 	{
 		return;
 	}
@@ -368,7 +384,7 @@ static void UpdateGunfish(Plant* thePlant)
 		return;
 	}
 
-	if (thePlant->mFishAux % 60 != 0)
+	if (thePlant->mFishAux % Rate(60) != 0)
 	{
 		return;
 	}
@@ -385,7 +401,7 @@ static void UpdateGunfish(Plant* thePlant)
 static void UpdateTokenfish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % 120 != 0)
+	if (thePlant->mFishAux % Rate(120) != 0)
 	{
 		return;
 	}
@@ -401,7 +417,7 @@ static void UpdateTokenfish(Plant* thePlant)
 static void UpdateQtanfish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % 150 != 0)
+	if (thePlant->mFishAux % Rate(150) != 0)
 	{
 		return;
 	}
@@ -444,7 +460,7 @@ static void UpdateGptfish(Plant* thePlant)
 static void UpdateEatrice(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % 45 != 0)
+	if (thePlant->mFishAux % Rate(45) != 0)
 	{
 		return;
 	}
@@ -479,7 +495,7 @@ static void UpdateUsersunflower(Plant* thePlant)
 static void UpdateClaude(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % 150 != 0)
+	if (thePlant->mFishAux % Rate(150) != 0)
 	{
 		return;
 	}
@@ -507,6 +523,193 @@ static void UpdateRicecooker(Plant* thePlant)
 			FishLog("[rice] +1 total=%d", thePlant->mBoard->mFishRice);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Q弹大肥鱼曲库：读 <资源目录>/music/qtan 下的音频，交给引擎的 MusicInterface 播
+// ---------------------------------------------------------------------------
+static constexpr int cQtanSongId = 9100;
+
+static std::vector<std::string>	sQtanTracks;
+static int32_t					sQtanIndex = -1;
+static bool						sQtanScanned = false;
+
+static std::string LowerExt(const std::filesystem::path& thePath)
+{
+	std::string anExt = thePath.extension().string();
+	if (!anExt.empty() && anExt[0] == '.')
+	{
+		anExt = anExt.substr(1);
+	}
+	std::transform(anExt.begin(), anExt.end(), anExt.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return anExt;
+}
+
+static void QtanScan()
+{
+	if (sQtanScanned)
+	{
+		return;
+	}
+	sQtanScanned = true;
+
+	std::error_code anError;
+	std::filesystem::path aDir = std::filesystem::path(gSexyAppBase->mResourceDir) / "music" / "qtan";
+	if (!std::filesystem::is_directory(aDir, anError))
+	{
+		FishLog("[qtan] no dir");
+		return;
+	}
+
+	for (const auto& anEntry : std::filesystem::directory_iterator(aDir, anError))
+	{
+		if (!anEntry.is_regular_file())
+		{
+			continue;
+		}
+		const std::string anExt = LowerExt(anEntry.path());
+		if (anExt == "mp3" || anExt == "ogg" || anExt == "wav" || anExt == "flac")
+		{
+			sQtanTracks.push_back(anEntry.path().string());
+		}
+	}
+
+	std::sort(sQtanTracks.begin(), sQtanTracks.end());
+	FishLog("[qtan] found %d tracks", static_cast<int>(sQtanTracks.size()));
+}
+
+static std::string QtanTrackName()
+{
+	if (sQtanIndex < 0 || sQtanIndex >= static_cast<int32_t>(sQtanTracks.size()))
+	{
+		return std::string();
+	}
+	return std::filesystem::path(sQtanTracks[sQtanIndex]).stem().string();
+}
+
+static bool QtanPlay(int theIndex)
+{
+	QtanScan();
+	const int32_t aCount = static_cast<int32_t>(sQtanTracks.size());
+	if (aCount <= 0)
+	{
+		return false;
+	}
+
+	sQtanIndex = ((theIndex % aCount) + aCount) % aCount;
+
+	Sexy::MusicInterface* aMusic = gSexyAppBase->mMusicInterface.get();
+	if (aMusic == nullptr)
+	{
+		return false;
+	}
+
+	aMusic->StopMusic(cQtanSongId);
+	aMusic->UnloadMusic(cQtanSongId);
+
+	std::ifstream aFile(sQtanTracks[sQtanIndex], std::ios::binary);
+	if (!aFile)
+	{
+		FishLog("[qtan] open failed");
+		return false;
+	}
+
+	std::vector<char> aData((std::istreambuf_iterator<char>(aFile)), std::istreambuf_iterator<char>());
+	if (aData.empty())
+	{
+		return false;
+	}
+
+	const std::string anExt = LowerExt(sQtanTracks[sQtanIndex]);
+	if (!aMusic->LoadMusicFromMemory(cQtanSongId, aData.data(), aData.size(), anExt))
+	{
+		FishLog("[qtan] decode failed ext=%s", anExt.c_str());
+		return false;
+	}
+
+	aMusic->SetSongVolume(cQtanSongId, 0.85);
+	aMusic->PlayMusic(cQtanSongId);
+	sQtanPlaying = true;
+	FishLog("[qtan] playing track %d", sQtanIndex);
+	return true;
+}
+
+static bool QtanToggle()
+{
+	QtanScan();
+	Sexy::MusicInterface* aMusic = gSexyAppBase->mMusicInterface.get();
+	if (aMusic == nullptr || sQtanTracks.empty())
+	{
+		return false;
+	}
+
+	if (sQtanPlaying)
+	{
+		aMusic->PauseMusic(cQtanSongId);
+		sQtanPlaying = false;
+		FishLog("[qtan] pause");
+		return true;
+	}
+
+	if (sQtanIndex < 0)
+	{
+		return QtanPlay(0);
+	}
+
+	aMusic->ResumeMusic(cQtanSongId);
+	sQtanPlaying = true;
+	FishLog("[qtan] resume");
+	return true;
+}
+
+static bool QtanNext()
+{
+	QtanScan();
+	if (sQtanTracks.empty())
+	{
+		return false;
+	}
+	return QtanPlay(sQtanIndex + 1);
+}
+
+// 唱歌时全场鱼攻速 +50%：间隔乘 2/3
+static int32_t Rate(int32_t theTicks)
+{
+	return sQtanPlaying ? (theTicks * 2) / 3 : theTicks;
+}
+
+// ---------------------------------------------------------------------------
+// 存档：鲸元总数写进资源目录下的 fishmod.save
+// ---------------------------------------------------------------------------
+static std::string ProfilePath()
+{
+	return (std::filesystem::path(gSexyAppBase->mResourceDir) / "fishmod.save").string();
+}
+
+static void SaveProfile(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	std::ofstream aFile(ProfilePath(), std::ios::trunc);
+	if (!aFile)
+	{
+		return;
+	}
+	aFile << theBoard->mFishYuanTotal << "\n";
+}
+
+static int32_t LoadProfileYuanTotal()
+{
+	std::ifstream aFile(ProfilePath());
+	int32_t aValue = 0;
+	if (aFile >> aValue)
+	{
+		return std::max(0, aValue);
+	}
+	return 0;
 }
 
 }  // namespace
@@ -729,6 +932,7 @@ void AddYuan(Board* theBoard, int theAmount)
 	}
 	theBoard->mFishYuan += theAmount;
 	theBoard->mFishYuanTotal += theAmount;
+	SaveProfile(theBoard);
 }
 
 bool SpendYuan(Board* theBoard, int theAmount)
@@ -781,6 +985,26 @@ void OnRicePlanted(Plant* theTargetPlant)
 	FishLog("[rice-buff] seed=%d hp=%d", (int)theTargetPlant->mSeedType, theTargetPlant->mPlantHealth);
 }
 
+// 商店按钮与面板的版面（800x600 逻辑坐标）
+static constexpr int cShopBtnX = 596;
+static constexpr int cShopBtnY = 38;
+static constexpr int cShopBtnW = 80;
+static constexpr int cShopBtnH = 42;
+
+static constexpr int cPanelX = 250;
+static constexpr int cPanelY = 100;
+static constexpr int cPanelW = 300;
+static constexpr int cPanelH = 190;
+
+static constexpr int cItemCookerY = cPanelY + 52;
+static constexpr int cItemRiceY = cPanelY + 96;
+static constexpr int cItemH = 36;
+
+static bool InRect(int x, int y, int rx, int ry, int rw, int rh)
+{
+	return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+}
+
 void DrawHUD(Board* theBoard, Graphics* g)
 {
 	if (theBoard == nullptr || g == nullptr || theBoard->mApp->mGameScene != GameScenes::SCENE_PLAYING)
@@ -788,9 +1012,187 @@ void DrawHUD(Board* theBoard, Graphics* g)
 		return;
 	}
 
-	std::string aText = std::format("鲸元 {}   白饭 {}", theBoard->mFishYuan, theBoard->mFishRice);
-	PvzpDrawString(g, aText, 1250, 44, Sexy::FONT_HOUSEOFTERROR16, Color(255, 240, 200),
-		DrawStringJustification::DS_ALIGN_RIGHT);
+	// 资源：鲸元与白饭，放在种子栏右边的空位
+	PvzpDrawString(g, std::format("鲸元 {}", theBoard->mFishYuan), 528, 44, Sexy::FONT_HOUSEOFTERROR16,
+		Color(255, 236, 180), DrawStringJustification::DS_ALIGN_LEFT);
+	PvzpDrawString(g, std::format("白饭 {}", theBoard->mFishRice), 528, 62, Sexy::FONT_HOUSEOFTERROR16,
+		Color(200, 240, 255), DrawStringJustification::DS_ALIGN_LEFT);
+
+	// 商店按钮
+	g->SetColor(Color(12, 40, 62, 200));
+	g->FillRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
+	g->SetColor(Color(140, 210, 255, 220));
+	g->DrawRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
+	PvzpDrawString(g, "商店", cShopBtnX + cShopBtnW / 2, cShopBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
+		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
+	// Q弹曲名
+	QtanScan();
+	if (sQtanPlaying)
+	{
+		PvzpDrawString(g, std::format("♪ {}", QtanTrackName()), 528, 80, Sexy::FONT_HOUSEOFTERROR16,
+			Color(180, 255, 200), DrawStringJustification::DS_ALIGN_LEFT);
+	}
+
+	if (!sShopOpen)
+	{
+		return;
+	}
+
+	g->SetColor(Color(10, 26, 40, 228));
+	g->FillRect(cPanelX, cPanelY, cPanelW, cPanelH);
+	g->SetColor(Color(140, 210, 255, 220));
+	g->DrawRect(cPanelX, cPanelY, cPanelW, cPanelH);
+
+	PvzpDrawString(g, "大白饭商店", cPanelX + cPanelW / 2, cPanelY + 10, Sexy::FONT_HOUSEOFTERROR16,
+		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
+	g->SetColor(theBoard->mFishYuan >= 1500 ? Color(20, 70, 46, 220) : Color(60, 30, 30, 200));
+	g->FillRect(cPanelX + 12, cItemCookerY, cPanelW - 24, cItemH);
+	PvzpDrawString(g, "电饭煲   1500 鲸元", cPanelX + 22, cItemCookerY + 10, Sexy::FONT_HOUSEOFTERROR16,
+		Color(230, 255, 230), DrawStringJustification::DS_ALIGN_LEFT);
+
+	g->SetColor(theBoard->mFishYuan >= 300 ? Color(20, 70, 46, 220) : Color(60, 30, 30, 200));
+	g->FillRect(cPanelX + 12, cItemRiceY, cPanelW - 24, cItemH);
+	PvzpDrawString(g, "大白饭 +1   300 鲸元", cPanelX + 22, cItemRiceY + 10, Sexy::FONT_HOUSEOFTERROR16,
+		Color(230, 255, 230), DrawStringJustification::DS_ALIGN_LEFT);
+
+	PvzpDrawString(g, "右键关闭商店", cPanelX + cPanelW / 2, cPanelY + cPanelH - 28, Sexy::FONT_HOUSEOFTERROR16,
+		Color(180, 200, 220), DrawStringJustification::DS_ALIGN_CENTER);
+}
+
+static bool BuyCooker(Board* theBoard)
+{
+	if (!SpendYuan(theBoard, 1500))
+	{
+		return false;
+	}
+	for (int aGridX = 0; aGridX < MAX_GRID_SIZE_X; aGridX++)
+	{
+		for (int aGridY = 0; aGridY < MAX_GRID_SIZE_Y; aGridY++)
+		{
+			if (theBoard->CanPlantAt(aGridX, aGridY, SeedType::SEED_RICECOOKER) == PlantingReason::PLANTING_OK)
+			{
+				theBoard->AddPlant(aGridX, aGridY, SeedType::SEED_RICECOOKER, SeedType::SEED_NONE);
+				FishLog("[shop] cooker at %d,%d", aGridX, aGridY);
+				return true;
+			}
+		}
+	}
+	theBoard->mFishYuan += 1500;  // 没地方放就退钱
+	return false;
+}
+
+bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
+{
+	if (theBoard == nullptr)
+	{
+		return false;
+	}
+
+	if (theClickCount < 0)
+	{
+		// 右键：先关商店，否则给 Q弹鱼切歌
+		if (sShopOpen)
+		{
+			sShopOpen = false;
+			return true;
+		}
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH &&
+				InRect(x, y, aPlant->mX - 20, aPlant->mY - 20, 120, 130))
+			{
+				return QtanNext();
+			}
+		}
+		return false;
+	}
+
+	if (InRect(x, y, cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH))
+	{
+		sShopOpen = !sShopOpen;
+		theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+		return true;
+	}
+
+	if (sShopOpen)
+	{
+		if (InRect(x, y, cPanelX + 12, cItemCookerY, cPanelW - 24, cItemH))
+		{
+			if (BuyCooker(theBoard))
+			{
+				theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
+			}
+			return true;
+		}
+		if (InRect(x, y, cPanelX + 12, cItemRiceY, cPanelW - 24, cItemH))
+		{
+			if (SpendYuan(theBoard, 300))
+			{
+				if (theBoard->mFishRice < 5)
+				{
+					AddRice(theBoard, 1);
+				}
+				theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
+			}
+			return true;
+		}
+		if (InRect(x, y, cPanelX, cPanelY, cPanelW, cPanelH))
+		{
+			return true;
+		}
+		sShopOpen = false;
+	}
+
+	// 左键点 Q弹鱼：开/关唱歌
+	for (Plant* aPlant : theBoard->mPlants)
+	{
+		if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH &&
+			InRect(x, y, aPlant->mX - 20, aPlant->mY - 20, 120, 130))
+		{
+			return QtanToggle();
+		}
+	}
+
+	return false;
+}
+
+void TickBoard(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+
+	// 唱歌时回血：每 90 帧给受伤的鱼 +1 血
+	static int32_t sHealTick = 0;
+	sHealTick++;
+	if (sQtanPlaying && sHealTick % 90 == 0)
+	{
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && IsFishPlant(aPlant->mSeedType) && aPlant->mPlantHealth > 0 &&
+				aPlant->mPlantHealth < aPlant->mPlantMaxHealth)
+			{
+				aPlant->mPlantHealth++;
+			}
+		}
+	}
+}
+
+void LoadProfile(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	// 存档只记历史总收入；每局按一半折算成可花的鲸元，上限 2000
+	const int32_t aTotal = LoadProfileYuanTotal();
+	const int32_t aGrant = std::min<int32_t>(2000, aTotal / 2);
+	theBoard->mFishYuan = aGrant;
+	theBoard->mFishYuanTotal = aTotal;
+	FishLog("[profile] total=%d grant=%d", aTotal, aGrant);
 }
 
 }  // namespace FishMod

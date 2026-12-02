@@ -40,8 +40,17 @@ bool        SpendYuan(Board* theBoard, int theAmount);
 void        AddRice(Board* theBoard, int theAmount);
 bool        TryUseRice(Board* theBoard);
 
-// 屏幕 HUD：鲸元 / 白饭
+// 屏幕 HUD：鲸元 / 白饭 / 商店按钮 / Q弹曲名
 void        DrawHUD(Board* theBoard, Sexy::Graphics* g);
+
+// 鼠标：商店面板与 Q弹鱼点歌（返回 true 表示这次点击已被 Mod 吃掉）
+bool        MouseDown(Board* theBoard, int x, int y, int theClickCount);
+
+// 每帧一次的 Mod 级更新（背景音乐、存档等）
+void        TickBoard(Board* theBoard);
+
+// 从存档读回鲸元总数（Board::InitLevel 调用）
+void        LoadProfile(Board* theBoard);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

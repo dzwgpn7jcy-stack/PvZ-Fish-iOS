@@ -1331,6 +1331,7 @@ void Board::InitLevel()
 	mFishYuan = 0;
 	mFishRice = 0;
 	mFishYuanTotal = 0;
+	FishMod::LoadProfile(this);
 	mEnableGraveStones = false;
 	mSodPosition = 0;
 	mPrevBoardResult = mApp->mBoardResult;
@@ -4398,6 +4399,10 @@ void Board::PickUpTool(GameObjectType theObjectType)
 void Board::MouseDown(int x, int y, int theClickCount)
 {
 	UpdateMousePosition();
+	if (FishMod::MouseDown(this, x, y, theClickCount))
+	{
+		return;
+	}
 	Widget::MouseDown(x, y, theClickCount);
 	mIgnoreMouseUp = !CanInteractWithBoardButtons();
 	if (mTimeStopCounter > 0)
@@ -5757,6 +5762,7 @@ void Board::Update()
 
 	Widget::Update();
 	MarkDirty();
+	FishMod::TickBoard(this);
 
 	mBoardUpdateCounter++;
 	mCutScene->Update();
