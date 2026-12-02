@@ -301,7 +301,7 @@ static void UpdateBluefish(Plant* thePlant)
 	}
 
 	aZombie->TakeDamage(100, 0);
-	mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
+	thePlant->mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
 	SetState(thePlant, 1);
 }
 
