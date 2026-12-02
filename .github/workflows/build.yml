@@ -4,6 +4,10 @@ on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      targets:
+        description: "which jobs to run: all | windows | ios | linux"
+        default: "all"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,6 +18,7 @@ env:
 
 jobs:
   linux-compile-check:
+    if: github.event_name != 'workflow_dispatch' || inputs.targets == 'all' || inputs.targets == 'linux'
     name: Compile check (Arch Linux x86_64)
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -30,6 +35,7 @@ jobs:
         ls -l build/pvz-portable
 
   windows-standalone:
+    if: github.event_name != 'workflow_dispatch' || inputs.targets == 'all' || inputs.targets == 'windows'
     name: Windows x64 standalone exe
     runs-on: windows-latest
     timeout-minutes: 240
@@ -68,6 +74,7 @@ jobs:
         if-no-files-found: error
 
   ios-unsigned-ipa:
+    if: github.event_name != 'workflow_dispatch' || inputs.targets == 'all' || inputs.targets == 'ios'
     name: iOS arm64 unsigned IPA
     runs-on: macos-15
     timeout-minutes: 180
