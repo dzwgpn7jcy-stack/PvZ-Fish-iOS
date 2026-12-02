@@ -7735,6 +7735,29 @@ void Board::KeyDown(KeyCode theKey)
 			}
 			return;
 		}
+		// v: 一次性把 10 种 Mod 植物全部种到场上（冒烟测试，看日志和存活情况即可）
+		if (aKeyChar == 'v' || aKeyChar == 'V')
+		{
+			static const SeedType aTestSeeds[] = {
+				SeedType::SEED_BLUEFISH,
+				SeedType::SEED_GUNFISH,
+				SeedType::SEED_TOKENFISH,
+				SeedType::SEED_QTANFISH,
+				SeedType::SEED_GPTFISH,
+				SeedType::SEED_EATRICEFISH,
+				SeedType::SEED_USERSUNFLOWER,
+				SeedType::SEED_CLAUDE,
+				SeedType::SEED_RICECOOKER,
+				SeedType::SEED_RICE,
+			};
+			for (int i = 0; i < 10; i++)
+			{
+				int aGridX = 1 + (i / 6);
+				int aGridY = i % 6;
+				AddPlant(aGridX, aGridY, aTestSeeds[i], SeedType::SEED_NONE);
+			}
+			return;
+		}
 	}
 
 	if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO &&
