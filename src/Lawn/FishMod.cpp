@@ -75,6 +75,40 @@ static SharedImageRef sTokenImage;
 static constexpr int cMaxTokens = 12;
 static constexpr int cTokenLife = 1800;
 
+// 迷你游戏一：Claude 踢球（点按钮 → 力度条来回摆 → 再点一下踢出去）
+struct KickBall
+{
+	float	mX;
+	float	mY;
+	float	mVX;
+	int32_t	mDamage;
+	int32_t	mLife;
+};
+
+static std::vector<KickBall>	sBalls;
+static SharedImageRef			sBallImage;
+static bool						sKickAiming = false;
+static int32_t					sKickPhase = 0;
+static int32_t					sKickHits = 0;
+static int32_t					sKickHint = 0;		// >0 时显示提示文字
+
+// 迷你游戏二：赚取鲸币（30 秒内点掉天上掉下来的鲸币）
+struct CoinDrop
+{
+	float	mX;
+	float	mY;
+	float	mVY;
+	int32_t	mLife;
+};
+
+static std::vector<CoinDrop>	sCoins;
+static SharedImageRef			sCoinImage;
+static int32_t					sCoinTime = 0;		// >0 时游戏进行中，单位帧
+static int32_t					sCoinScore = 0;
+static std::string				sCoinResult;
+static int32_t					sCoinResultLife = 0;
+static constexpr int32_t		cCoinGameFrames = 1800;
+
 static int32_t	Rate(int32_t theTicks);
 
 struct FrameSeq
@@ -1062,6 +1096,253 @@ void OnRicePlanted(Plant* theTargetPlant)
 	FishLog("[rice-buff] seed=%d hp=%d", (int)theTargetPlant->mSeedType, theTargetPlant->mPlantHealth);
 }
 
+// ------------------------------------------------------------------ 迷你游戏
+static constexpr int cKickBtnX = 596;
+static constexpr int cKickBtnY = 86;
+static constexpr int cKickBtnW = 80;
+static constexpr int cKickBtnH = 42;
+
+static constexpr int cCoinBtnX = 700;
+static constexpr int cCoinBtnY = 86;
+static constexpr int cCoinBtnW = 88;
+static constexpr int cCoinBtnH = 42;
+
+static constexpr int cKickBarW = 160;
+static constexpr int cKickBarH = 14;
+static constexpr int cKickBarX = 300;
+static constexpr int cKickBarY = 470;
+
+static SharedImageRef sPowerBarImage;
+static SharedImageRef sPointerImage;
+
+static Plant* FindClaude(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return nullptr;
+	}
+	for (Plant* aPlant : theBoard->mPlants)
+	{
+		if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_CLAUDE && aPlant->mPlantHealth > 0)
+		{
+			return aPlant;
+		}
+	}
+	return nullptr;
+}
+
+static Image* BallImage()
+{
+	Image* aImage = sBallImage;
+	if (aImage == nullptr)
+	{
+		bool aIsNew = false;
+		sBallImage = gSexyAppBase->GetSharedImage("images\\ProjectileSnowPea.png", "", &aIsNew);
+		aImage = sBallImage;
+	}
+	return aImage;
+}
+
+static Image* CoinImage()
+{
+	Image* aImage = sCoinImage;
+	if (aImage == nullptr)
+	{
+		bool aIsNew = false;
+		sCoinImage = gSexyAppBase->GetSharedImage("images\\tokenhui\\sun_purple.png", "", &aIsNew);
+		aImage = sCoinImage;
+	}
+	return aImage;
+}
+
+static int32_t KickPower()
+{
+	const int32_t aCycle = sKickPhase % 80;
+	const int32_t aHalf = aCycle < 40 ? aCycle : 80 - aCycle;
+	return 20 + aHalf * 2;
+}
+
+static void StartKick(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	if (FindClaude(theBoard) == nullptr)
+	{
+		sKickHint = 180;
+		theBoard->mApp->PlayFoley(FoleyType::FOLEY_BONK);
+		return;
+	}
+	sKickAiming = true;
+	sKickPhase = 0;
+	theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+}
+
+static void FireKick(Board* theBoard)
+{
+	Plant* aClaude = FindClaude(theBoard);
+	sKickAiming = false;
+	if (aClaude == nullptr)
+	{
+		return;
+	}
+	const int32_t aPower = KickPower();
+	KickBall aBall;
+	aBall.mX = aClaude->mX + 30.0f;
+	aBall.mY = aClaude->mY + 30.0f;
+	aBall.mVX = 3.0f + static_cast<float>(aPower) * 0.06f;
+	aBall.mDamage = 40 + aPower * 4;
+	aBall.mLife = 420;
+	sBalls.push_back(aBall);
+	theBoard->mApp->PlayFoley(FoleyType::FOLEY_BONK);
+	FishLog("[kick] power=%d dmg=%d", static_cast<int>(aPower), static_cast<int>(aBall.mDamage));
+}
+
+static void UpdateBalls(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	for (size_t i = 0; i < sBalls.size();)
+	{
+		KickBall& aBall = sBalls[i];
+		aBall.mX += aBall.mVX;
+		--aBall.mLife;
+		bool aRemove = aBall.mLife <= 0 || aBall.mX > 820.0f;
+
+		if (!aRemove)
+		{
+			for (Zombie* aZombie : theBoard->mZombies)
+			{
+				if (aZombie == nullptr || aZombie->mDead)
+				{
+					continue;
+				}
+				Rect aRect = aZombie->GetZombieRect();
+				if (aBall.mX >= static_cast<float>(aRect.mX) &&
+					aBall.mX <= static_cast<float>(aRect.mX + aRect.mWidth) &&
+					aBall.mY >= static_cast<float>(aRect.mY) - 20.0f &&
+					aBall.mY <= static_cast<float>(aRect.mY + aRect.mHeight) + 20.0f)
+				{
+					aZombie->TakeDamage(aBall.mDamage, 0);
+					sKickHits++;
+					AddYuan(theBoard, 1);
+					if (sKickHits % 5 == 0)
+					{
+						AddYuan(theBoard, 25);
+						theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
+					}
+					FishLog("[kick] hit zombie dmg=%d hits=%d", static_cast<int>(aBall.mDamage),
+						static_cast<int>(sKickHits));
+					aRemove = true;
+					break;
+				}
+			}
+		}
+
+		if (aRemove)
+		{
+			sBalls.erase(sBalls.begin() + static_cast<long>(i));
+			continue;
+		}
+		i++;
+	}
+}
+
+static void StartCoinGame(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	sCoins.clear();
+	sCoinTime = cCoinGameFrames;
+	sCoinScore = 0;
+	sCoinResult.clear();
+	sCoinResultLife = 0;
+	theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+	FishLog("[coin] start");
+}
+
+static void SpawnCoin(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	CoinDrop aCoin;
+	aCoin.mX = static_cast<float>(RandRangeInt(60, 740));
+	aCoin.mY = 70.0f;
+	aCoin.mVY = 0.6f + static_cast<float>(RandRangeInt(0, 80)) * 0.01f;
+	aCoin.mLife = 900;
+	sCoins.push_back(aCoin);
+}
+
+static void UpdateCoins(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	if (sCoinTime > 0)
+	{
+		--sCoinTime;
+		if (sCoinTime % 30 == 0 && static_cast<int>(sCoins.size()) < 16)
+		{
+			SpawnCoin(theBoard);
+		}
+		if (sCoinTime == 0)
+		{
+			sCoinResult = std::format("本轮赚到 {} 鲸币", sCoinScore);
+			sCoinResultLife = 240;
+			theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
+			FishLog("[coin] end score=%d", static_cast<int>(sCoinScore));
+		}
+	}
+	if (sCoinResultLife > 0)
+	{
+		--sCoinResultLife;
+	}
+
+	for (size_t i = 0; i < sCoins.size();)
+	{
+		CoinDrop& aCoin = sCoins[i];
+		aCoin.mY += aCoin.mVY;
+		--aCoin.mLife;
+		if (aCoin.mLife <= 0 || aCoin.mY > 600.0f)
+		{
+			sCoins.erase(sCoins.begin() + static_cast<long>(i));
+			continue;
+		}
+		i++;
+	}
+}
+
+static bool CollectCoin(Board* theBoard, int x, int y)
+{
+	if (theBoard == nullptr || sCoins.empty())
+	{
+		return false;
+	}
+	Image* aImage = CoinImage();
+	const float aHalf = aImage != nullptr ? aImage->mWidth * 0.5f : 20.0f;
+	for (size_t i = 0; i < sCoins.size(); i++)
+	{
+		const CoinDrop& aCoin = sCoins[i];
+		if (x >= aCoin.mX - aHalf && x <= aCoin.mX + aHalf && y >= aCoin.mY - aHalf && y <= aCoin.mY + aHalf)
+		{
+			AddYuan(theBoard, 2);
+			sCoinScore += 2;
+			theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+			sCoins.erase(sCoins.begin() + static_cast<long>(i));
+			return true;
+		}
+	}
+	return false;
+}
+
 // 商店按钮与面板的版面（800x600 逻辑坐标）
 static constexpr int cShopBtnX = 596;
 static constexpr int cShopBtnY = 38;
@@ -1144,6 +1425,90 @@ static bool CollectToken(Board* theBoard, int x, int y)
 	return false;
 }
 
+static void DrawMinigames(Board* theBoard, Graphics* g)
+{
+	// 两个迷你游戏的入口按钮
+	g->SetColor(sKickAiming ? Color(120, 90, 20, 220) : Color(12, 40, 62, 200));
+	g->FillRect(cKickBtnX, cKickBtnY, cKickBtnW, cKickBtnH);
+	g->SetColor(Color(140, 210, 255, 220));
+	g->DrawRect(cKickBtnX, cKickBtnY, cKickBtnW, cKickBtnH);
+	PvzpDrawString(g, "踢球", cKickBtnX + cKickBtnW / 2, cKickBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
+		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
+	g->SetColor(sCoinTime > 0 ? Color(90, 40, 110, 220) : Color(12, 40, 62, 200));
+	g->FillRect(cCoinBtnX, cCoinBtnY, cCoinBtnW, cCoinBtnH);
+	g->SetColor(Color(140, 210, 255, 220));
+	g->DrawRect(cCoinBtnX, cCoinBtnY, cCoinBtnW, cCoinBtnH);
+	PvzpDrawString(g, "赚币", cCoinBtnX + cCoinBtnW / 2, cCoinBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
+		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
+	// 踢球力度条
+	if (sKickAiming)
+	{
+		const int32_t aPower = KickPower();
+		g->SetColor(Color(8, 24, 36, 220));
+		g->FillRect(cKickBarX, cKickBarY, cKickBarW, cKickBarH);
+		g->SetColor(Color(255, 200, 60, 240));
+		g->FillRect(cKickBarX + 2, cKickBarY + 2, (cKickBarW - 4) * aPower / 100, cKickBarH - 4);
+		g->SetColor(Color(140, 210, 255, 220));
+		g->DrawRect(cKickBarX, cKickBarY, cKickBarW, cKickBarH);
+		PvzpDrawString(g, std::format("力度 {}  再点一下踢出", aPower), cKickBarX, cKickBarY - 20,
+			Sexy::FONT_HOUSEOFTERROR16, Color(255, 240, 200), DrawStringJustification::DS_ALIGN_LEFT);
+
+		Image* aPointer = sPointerImage;
+		if (aPointer == nullptr)
+		{
+			bool aIsNew = false;
+			sPointerImage = gSexyAppBase->GetSharedImage("images\\claudekick\\soccer_pointer.png", "", &aIsNew);
+			aPointer = sPointerImage;
+		}
+		Plant* aClaude = FindClaude(theBoard);
+		if (aPointer != nullptr && aClaude != nullptr)
+		{
+			const double aAngle = static_cast<double>(sKickPhase % 80) / 80.0 * 6.2831853;
+			g->DrawImageRotatedF(aPointer, aClaude->mX - 10.0f, aClaude->mY - 70.0f, aAngle);
+		}
+	}
+
+	// 飞行中的球
+	Image* aBall = BallImage();
+	if (aBall != nullptr)
+	{
+		for (const KickBall& aItem : sBalls)
+		{
+			g->DrawImageF(aBall, aItem.mX - aBall->mWidth * 0.5f, aItem.mY - aBall->mHeight * 0.5f);
+		}
+	}
+
+	// 掉落的鲸币
+	Image* aCoin = CoinImage();
+	if (aCoin != nullptr)
+	{
+		for (const CoinDrop& aItem : sCoins)
+		{
+			g->DrawImageF(aCoin, aItem.mX - aCoin->mWidth * 0.5f, aItem.mY - aCoin->mHeight * 0.5f);
+		}
+	}
+
+	if (sCoinTime > 0)
+	{
+		PvzpDrawString(g, std::format("赚币 {}   剩 {} 秒", sCoinScore, sCoinTime / 60), 528, 152,
+			Sexy::FONT_HOUSEOFTERROR16, Color(220, 200, 255), DrawStringJustification::DS_ALIGN_LEFT);
+	}
+
+	if (sCoinResultLife > 0)
+	{
+		PvzpDrawString(g, sCoinResult, 400, 300, Sexy::FONT_HOUSEOFTERROR16, Color(255, 240, 200),
+			DrawStringJustification::DS_ALIGN_CENTER);
+	}
+
+	if (sKickHint > 0)
+	{
+		PvzpDrawString(g, "需要先在草地上种下 Claude", 400, 330, Sexy::FONT_HOUSEOFTERROR16,
+			Color(255, 200, 180), DrawStringJustification::DS_ALIGN_CENTER);
+	}
+}
+
 void DrawHUD(Board* theBoard, Graphics* g)
 {
 	if (theBoard == nullptr || g == nullptr || theBoard->mApp->mGameScene != GameScenes::SCENE_PLAYING)
@@ -1180,9 +1545,11 @@ void DrawHUD(Board* theBoard, Graphics* g)
 	QtanScan();
 	if (sQtanPlaying)
 	{
-		PvzpDrawString(g, std::format("♪ {}", QtanTrackName()), 528, 80, Sexy::FONT_HOUSEOFTERROR16,
+		PvzpDrawString(g, std::format("♪ {}", QtanTrackName()), 528, 134, Sexy::FONT_HOUSEOFTERROR16,
 			Color(180, 255, 200), DrawStringJustification::DS_ALIGN_LEFT);
 	}
+
+	DrawMinigames(theBoard, g);
 
 	if (!sShopOpen)
 	{
@@ -1322,6 +1689,27 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		return true;
 	}
 
+	// 迷你游戏：踢球与赚币
+	if (InRect(x, y, cKickBtnX, cKickBtnY, cKickBtnW, cKickBtnH))
+	{
+		StartKick(theBoard);
+		return true;
+	}
+	if (InRect(x, y, cCoinBtnX, cCoinBtnY, cCoinBtnW, cCoinBtnH))
+	{
+		StartCoinGame(theBoard);
+		return true;
+	}
+	if (sKickAiming)
+	{
+		FireKick(theBoard);
+		return true;
+	}
+	if (CollectCoin(theBoard, x, y))
+	{
+		return true;
+	}
+
 	// 点 Token 收进鲸元
 	if (CollectToken(theBoard, x, y))
 	{
@@ -1377,6 +1765,18 @@ void TickBoard(Board* theBoard)
 		return;
 	}
 
+	// 迷你游戏：踢球与赚币
+	if (sKickAiming)
+	{
+		sKickPhase += 2;
+	}
+	if (sKickHint > 0)
+	{
+		--sKickHint;
+	}
+	UpdateBalls(theBoard);
+	UpdateCoins(theBoard);
+
 	// Token 寿命
 	for (size_t i = 0; i < sTokens.size();)
 	{
@@ -1407,6 +1807,16 @@ void TickBoard(Board* theBoard)
 void ResetTokens()
 {
 	sTokens.clear();
+	sBalls.clear();
+	sCoins.clear();
+	sKickAiming = false;
+	sKickPhase = 0;
+	sKickHits = 0;
+	sKickHint = 0;
+	sCoinTime = 0;
+	sCoinScore = 0;
+	sCoinResult.clear();
+	sCoinResultLife = 0;
 }
 
 void LoadProfile(Board* theBoard)
