@@ -31,6 +31,7 @@
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "../../PvzpLib/EffectSystem.h"
 #include "../../PvzpLib/PvzpDebug.h"
+#include "../FishMod.h"
 #include "../../PvzpLib/Reanimator.h"
 #include "../../GameConstants.h"
 #include "../System/Music.h"
@@ -158,7 +159,7 @@ void TitleScreen::Draw(Graphics* g)
 		return;
 	}
 
-	g->DrawImage(IMAGE_TITLESCREEN, 0, 0);
+	FishMod::DrawTitleBackground(g, mWidth, mHeight);
 	if (mNeedToInit)
 	{
 		return;
@@ -209,6 +210,8 @@ void TitleScreen::Draw(Graphics* g)
 	{
 		aReanim->Draw(g);
 	}
+
+	FishMod::DrawTitleForeground(g, mWidth, mHeight);
 }
 
 void TitleScreen::Update()

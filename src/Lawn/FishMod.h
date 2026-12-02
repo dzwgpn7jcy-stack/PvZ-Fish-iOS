@@ -64,6 +64,12 @@ bool        GiveFishCard(Board* theBoard);
 
 // 冒烟自测：设环境变量 PVZ_FISH_AUTOTEST=1 后自动进关并种满十种鱼（无显示器/CI 验证用）
 void        AutoTest(LawnApp* theApp, Board* theBoard);
+
+// 封面：整屏背景换成大肥鱼版的插画（TitleScreen::Draw 调用）
+void        DrawTitleBackground(Sexy::Graphics* theGraphics, int theWidth, int theHeight);
+
+// 封面：在背景之上叠「大肥鱼版」logo、游动的蓝色大肥鱼与署名
+void        DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeight);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

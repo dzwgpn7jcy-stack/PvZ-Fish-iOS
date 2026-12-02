@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdarg>
+#include <cmath>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
@@ -2249,6 +2250,93 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 
 	default:
 		break;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 封面：换成大肥鱼版插画 + 「大肥鱼版」logo + 游动的蓝色大肥鱼
+// ---------------------------------------------------------------------------
+
+static SharedImageRef sTitleBg;
+static SharedImageRef sTitleLogo;
+static SharedImageRef sTitleSign;
+static int32_t sTitleTick = 0;
+static bool sTitleTried = false;
+
+static void LoadTitleArt()
+{
+	if (sTitleTried)
+	{
+		return;
+	}
+	sTitleTried = true;
+	bool aIsNew = false;
+	sTitleBg = gSexyAppBase->GetSharedImage("images\\pvzp\\title_background.png", "", &aIsNew);
+	sTitleLogo = gSexyAppBase->GetSharedImage("images\\pvzp\\title_addon.png", "", &aIsNew);
+	sTitleSign = gSexyAppBase->GetSharedImage("images\\pvzp\\author_sign.png", "", &aIsNew);
+	FishLog("[title] bg=%d logo=%d sign=%d", sTitleBg ? 1 : 0, sTitleLogo ? 1 : 0, sTitleSign ? 1 : 0);
+}
+
+void DrawTitleBackground(Sexy::Graphics* theGraphics, int theWidth, int theHeight)
+{
+	LoadTitleArt();
+	Image* aBg = sTitleBg;
+	if (aBg != nullptr)
+	{
+		theGraphics->DrawImage(aBg, 0, 0, theWidth, theHeight);
+		return;
+	}
+	theGraphics->SetColor(Color(10, 34, 58));
+	theGraphics->FillRect(0, 0, theWidth, theHeight);
+}
+
+void DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeight)
+{
+	sTitleTick++;
+	LoadTitleArt();
+
+	// 「大肥鱼版」logo：贴在原版 PvZ 标下方，轻微上下浮动
+	Image* aLogo = sTitleLogo;
+	if (aLogo != nullptr)
+	{
+		const int aW = 360;
+		const int aH = aLogo->mHeight * aW / aLogo->mWidth;
+		const float aBob = static_cast<float>(std::sin(sTitleTick * 0.05) * 4.0);
+		theGraphics->SetColorizeImages(true);
+		theGraphics->SetColor(Color(255, 255, 255, 245));
+		theGraphics->DrawImage(aLogo, (theWidth - aW) / 2, static_cast<int>(124 + aBob), aW, aH);
+		theGraphics->SetColorizeImages(false);
+	}
+
+	// 游动的蓝色大肥鱼：沿画面下缘来回游，三只错开位置
+	for (int32_t i = 0; i < 3; i++)
+	{
+		const int32_t aFrame = (sTitleTick / 6 + i * 16) % 49;
+		Image* aFish = LoadFrame(SeedType::SEED_BLUEFISH, 0, aFrame);
+		if (aFish == nullptr)
+		{
+			continue;
+		}
+		const float aSpan = static_cast<float>(theWidth + 180);
+		const float aSpeed = 1.1f + 0.4f * static_cast<float>(i);
+		float aX = std::fmod(sTitleTick * aSpeed + i * 260.0f, aSpan) - 90.0f;
+		const float aY = static_cast<float>(theHeight - 120 + i * 26);
+		theGraphics->SetColorizeImages(true);
+		theGraphics->SetColor(Color(255, 255, 255, 210));
+		theGraphics->DrawImageF(aFish, aX, aY);
+		theGraphics->SetColorizeImages(false);
+	}
+
+	// 署名
+	Image* aSign = sTitleSign;
+	if (aSign != nullptr)
+	{
+		const int aSW = 140;
+		const int aSH = aSign->mHeight * aSW / aSign->mWidth;
+		theGraphics->SetColorizeImages(true);
+		theGraphics->SetColor(Color(255, 255, 255, 190));
+		theGraphics->DrawImage(aSign, theWidth - aSW - 10, theHeight - aSH - 8, aSW, aSH);
+		theGraphics->SetColorizeImages(false);
 	}
 }
 
