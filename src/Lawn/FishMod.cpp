@@ -1122,9 +1122,14 @@ void StockFishCards(Board* theBoard)
 	{
 		return;
 	}
-	sStockedBoard = theBoard;
 	SeedBank* aBank = theBoard->mSeedBank.get();
 	const int32_t aCount = std::min<int32_t>(cFishStartCount, aBank->mNumPackets);
+	if (aCount <= 0)
+	{
+		// 种子栏还没装好卡包，下一帧再看，别把「已经补过」的标记提前打上
+		return;
+	}
+	sStockedBoard = theBoard;
 	for (int32_t i = 0; i < aCount; i++)
 	{
 		SeedPacket& aPacket = aBank->mSeedPackets[aBank->mNumPackets - 1 - i];
