@@ -1,0 +1,617 @@
+/*
+ * 大肥鱼植物大战僵尸 - Mod 逻辑（重写实现）
+ */
+#include "FishMod.h"
+
+#include "Board.h"
+#include "Plant.h"
+#include "Zombie.h"
+#include "../LawnApp.h"
+#include "../ConstEnums.h"
+#include "../PvzpLib/PvzpCommon.h"
+#include "../SexyAppFramework/graphics/Graphics.h"
+#include "../SexyAppFramework/graphics/Image.h"
+#include "../SexyAppFramework/paklib/PakInterface.h"
+#include <algorithm>
+#include <format>
+#include <string>
+
+namespace FishMod
+{
+namespace
+{
+
+struct FrameSeq
+{
+	const char*		theDir;
+	const char*		thePrefix;
+	int32_t			theDigits;
+	int32_t			theCount;
+	int32_t			theTicksPerFrame;
+	bool			theLoop;
+};
+
+struct ModSeedDesc
+{
+	const FrameSeq*	theSeqs;
+	int32_t			theSeqCount;
+	int32_t			theHealth;
+	int32_t			theCost;
+	int32_t			theRefreshTime;
+	int32_t			theSubclass;
+	const char*		theName;
+	const char*		theToolTip;
+};
+
+static const FrameSeq cBluefishSeqs[] = {
+	{ "images/bluefish", "idle_", 2, 49, 8, true },
+	{ "images/bluefish", "attack_", 3, 241, 6, false },
+};
+
+static const FrameSeq cGunfishSeqs[] = {
+	{ "images/gunfish", "prepare_", 3, 121, 6, true },
+	{ "images/gunfish", "attack_", 3, 97, 6, true },
+	{ "images/gunfish", "aim_", 3, 50, 6, true },
+	{ "images/gunfish", "moyu_", 3, 97, 8, true },
+};
+
+static const FrameSeq cTokenfishSeqs[] = {
+	{ "images/tokenfish", "idle_", 3, 97, 6, true },
+	{ "images/tokenfish", "attack_", 3, 97, 6, true },
+};
+
+static const FrameSeq cQtanfishSeqs[] = {
+	{ "images/qtanfish", "qtan_", 4, 105, 7, true },
+};
+
+static const FrameSeq cGptfishSeqs[] = {
+	{ "images/gptfish", "gpt_idle_", 4, 97, 7, true },
+	{ "images/gptfish", "gpt_paint_", 4, 78, 7, true },
+	{ "images/gptfish", "gpt_qidle_", 4, 97, 7, true },
+	{ "images/gptfish", "gpt_qpaint_", 4, 66, 7, true },
+};
+
+static const FrameSeq cEatriceSeqs[] = {
+	{ "images/eatrice", "idle_", 4, 97, 7, true },
+	{ "images/eatrice", "eat_", 4, 204, 6, true },
+};
+
+static const FrameSeq cUsersunflowerSeqs[] = {
+	{ "images/usersunflower", "idle_", 4, 194, 7, true },
+	{ "images/usersunflower", "wave_", 4, 194, 7, true },
+};
+
+static const FrameSeq cClaudeSeqs[] = {
+	{ "images/claude", "claude_", 4, 116, 7, true },
+};
+
+static const FrameSeq cRicecookerSeqs[] = {
+	{ "images/bigrice", "cook_", 4, 97, 7, true },
+	{ "images/bigrice", "done_", 4, 97, 7, true },
+};
+
+#define FISH_SEQ_COUNT(ARR) static_cast<int32_t>(sizeof(ARR) / sizeof((ARR)[0]))
+
+static const ModSeedDesc cSeeds[] = {
+	{ cBluefishSeqs, FISH_SEQ_COUNT(cBluefishSeqs), 300, 100, 750, 0, "\xe8\x93\x9d\xe8\x89\xb2\xe5\xa4\xa7\xe8\x82\xa5\xe9\xb1\xbc", "\xe6\x88\xb4\xe9\x92\xa2\xe7\x9b\x86\xef\xbc\x8c\xe7\xa0\xb8\xe5\x83\xb5\xe5\xb0\xb8" },
+	{ cGunfishSeqs, FISH_SEQ_COUNT(cGunfishSeqs), 300, 200, 750, 0, "\xe6\x89\x93\xe6\x9e\xaa\xe8\x93\x9d\xe8\x89\xb2\xe5\xa4\xa7\xe8\x82\xa5\xe9\xb1\xbc", "\xe5\xb0\x84\xe5\x87\xba\xe8\x83\xbd\xe5\x87\xbb\xe9\x80\x80\xe7\x9a\x84\xe5\xad\x90\xe5\xbc\xb9" },
+	{ cTokenfishSeqs, FISH_SEQ_COUNT(cTokenfishSeqs), 300, 50, 750, 0, "token\xe6\x9d\xa5", "\xe6\x8e\xa0\xe5\xa4\xba\xe5\x83\xb5\xe5\xb0\xb8\xe7\x9a\x84token" },
+	{ cQtanfishSeqs, FISH_SEQ_COUNT(cQtanfishSeqs), 300, 175, 750, 0, "Q\xe5\xbc\xb9\xe5\xa4\xa7\xe8\x82\xa5\xe9\xb1\xbc", "\xe5\x94\xaf\xe4\xb8\x80\xe6\xad\x8c\xe5\xa7\xac" },
+	{ cGptfishSeqs, FISH_SEQ_COUNT(cGptfishSeqs), 300, 150, 750, 0, "\xe8\x82\xa5\xe9\xb1\xbc\xe7\x94\xbb\xe5\xb8\x88", "\xe7\x94\xbb\xe5\x87\xba\xe5\xa4\xa7\xe8\x82\xa5\xe9\xb1\xbc\xe5\x8d\xa1\xe7\x89\x8c" },
+	{ cEatriceSeqs, FISH_SEQ_COUNT(cEatriceSeqs), 300, 175, 750, 0, "\xe5\xb9\xb2\xe9\xa5\xad\xe9\xb1\xbc", "\xe4\xbf\x9d\xe6\x8a\xa4\xe9\x98\xb3\xe5\x85\x89\xe8\xb5\x9a\xe7\xa1\xac\xe5\xb8\x81" },
+	{ cUsersunflowerSeqs, FISH_SEQ_COUNT(cUsersunflowerSeqs), 300, 50, 750, 0, "\xe7\x94\xa8\xe6\x88\xb7\xe4\xb8\x8e\xe5\x90\x91\xe6\x97\xa5\xe8\x91\xb5", "\xe4\xb8\x80\xe8\xb5\xb7\xe7\x94\x9f\xe4\xba\xa7\xe9\x98\xb3\xe5\x85\x89\xe5\x92\x8c\xe7\xa1\xac\xe5\xb8\x81" },
+	{ cClaudeSeqs, FISH_SEQ_COUNT(cClaudeSeqs), 300, 350, 750, 0, "\xe5\xa4\xa7\xe5\xb0\x8f\xe5\xa7\x90", "\xe5\x8e\x8b\xe6\xa6\xa8\xe7\x94\xa8\xe6\x88\xb7\xe5\x86\x8d\xe8\xb8\xa2\xe9\xa3\x9e" },
+	{ cRicecookerSeqs, FISH_SEQ_COUNT(cRicecookerSeqs), 300, 100, 750, 0, "\xe7\x94\xb5\xe9\xa5\xad\xe7\x85\xb2", "\xe4\xba\xa7\xe5\x87\xba\xe7\x99\xbd\xe9\xa5\xad\xef\xbc\x8c\xe5\x96\x82\xe7\xbb\x99\xe5\xa4\xa7\xe8\x82\xa5\xe9\xb1\xbc" },
+	{ nullptr, 0, 300, 25, 750, 0, "\xe7\x99\xbd\xe9\xa5\xad", "\xe7\xa7\x8d\xe5\x88\xb0\xe5\xa4\xa7\xe8\x82\xa5\xe9\xb1\xbc\xe8\xba\xab\xe4\xb8\x8a\xef\xbc\x8c\xe5\x96\x82\xe5\xae\x83\xe5\x90\x83\xe9\xa5\xad" },
+};
+
+static constexpr int32_t cSeedCount = static_cast<int32_t>(sizeof(cSeeds) / sizeof(cSeeds[0]));
+static constexpr int32_t cMaxStates = 4;
+static constexpr int32_t cMaxFrames = 256;
+
+struct FrameCache
+{
+	Image*	theFrames[cMaxStates][cMaxFrames];
+	bool	theLoaded[cMaxStates];
+};
+
+static FrameCache sFrameCache[cSeedCount]{};
+
+static int32_t SeedIndex(SeedType theSeedType)
+{
+	return static_cast<int32_t>(theSeedType) - static_cast<int32_t>(SeedType::SEED_BLUEFISH);
+}
+
+static bool ValidIndex(int32_t theIndex)
+{
+	return theIndex >= 0 && theIndex < cSeedCount;
+}
+
+static const ModSeedDesc& DescOf(int32_t theIndex)
+{
+	return cSeeds[theIndex];
+}
+
+static const FrameSeq* SeqOf(int32_t theIndex, int32_t theState, int32_t* theCount)
+{
+	const ModSeedDesc& aDesc = DescOf(theIndex);
+	if (theState < 0 || theState >= aDesc.theSeqCount || aDesc.theSeqs == nullptr)
+	{
+		*theCount = 0;
+		return nullptr;
+	}
+	*theCount = aDesc.theSeqs[theState].theCount;
+	return &aDesc.theSeqs[theState];
+}
+
+static Image* LoadFrame(SeedType theSeedType, int32_t theState, int32_t theFrame)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	if (!ValidIndex(aIndex) || theState < 0 || theState >= cMaxStates)
+	{
+		return nullptr;
+	}
+
+	FrameCache& aCache = sFrameCache[aIndex];
+	if (!aCache.theLoaded[theState])
+	{
+		int32_t aCount = 0;
+		const FrameSeq* aSeq = SeqOf(aIndex, theState, &aCount);
+		if (aSeq != nullptr)
+		{
+			for (int32_t i = 0; i < aCount && i < cMaxFrames; i++)
+			{
+				std::string aPath = std::format("{}/{}{:0{}}.png", aSeq->theDir, aSeq->thePrefix, i, aSeq->theDigits);
+				Image* aImage = nullptr;
+				if (gPakInterface != nullptr && gPakInterface->Contains(aPath))
+				{
+					bool aIsNew = false;
+					aImage = gSexyAppBase->GetSharedImage(aPath, "", &aIsNew);
+				}
+				aCache.theFrames[theState][i] = aImage;
+			}
+		}
+		aCache.theLoaded[theState] = true;
+	}
+
+	if (theFrame < 0 || theFrame >= cMaxFrames)
+	{
+		return nullptr;
+	}
+	return aCache.theFrames[theState][theFrame];
+}
+
+static Image* CurrentFrame(Plant* thePlant)
+{
+	int32_t aState = thePlant->mFishState;
+	int32_t aFrame = thePlant->mFishFrame;
+	int32_t aCount = 0;
+	if (SeqOf(SeedIndex(thePlant->mSeedType), aState, &aCount) == nullptr || aCount <= 0)
+	{
+		return nullptr;
+	}
+	if (aFrame < 0)
+	{
+		aFrame = 0;
+	}
+	if (aFrame >= aCount)
+	{
+		aFrame = aCount - 1;
+	}
+	return LoadFrame(thePlant->mSeedType, aState, aFrame);
+}
+
+static void SetState(Plant* thePlant, int32_t theState)
+{
+	thePlant->mFishState = theState;
+	thePlant->mFishFrame = 0;
+	thePlant->mFishTick = 0;
+}
+
+static void AdvanceAnimation(Plant* thePlant)
+{
+	int32_t aIndex = SeedIndex(thePlant->mSeedType);
+	int32_t aCount = 0;
+	const FrameSeq* aSeq = SeqOf(aIndex, thePlant->mFishState, &aCount);
+	if (aSeq == nullptr || aCount <= 0)
+	{
+		return;
+	}
+
+	thePlant->mFishTick++;
+	if (thePlant->mFishTick < aSeq->theTicksPerFrame)
+	{
+		return;
+	}
+	thePlant->mFishTick = 0;
+	thePlant->mFishFrame++;
+
+	if (thePlant->mFishFrame < aCount)
+	{
+		return;
+	}
+	if (aSeq->theLoop)
+	{
+		thePlant->mFishFrame = 0;
+	}
+	else
+	{
+		thePlant->mFishFrame = aCount - 1;
+	}
+}
+
+static Zombie* FindZombieAhead(Plant* thePlant, int32_t theMaxDistance)
+{
+	Board* aBoard = thePlant->mBoard;
+	if (aBoard == nullptr)
+	{
+		return nullptr;
+	}
+
+	Zombie* aBest = nullptr;
+	float aBestX = 0.0f;
+	for (Zombie* aZombie : aBoard->mZombies)
+	{
+		if (aZombie == nullptr || aZombie->mDead || aZombie->mRow != thePlant->mRow)
+		{
+			continue;
+		}
+		if (aZombie->mZombiePhase == ZombiePhase::PHASE_ZOMBIE_DYING)
+		{
+			continue;
+		}
+
+		float aZombieX = aZombie->mX;
+		float aPlantX = thePlant->mX;
+		float aDistance = aZombieX - aPlantX;
+		if (aDistance < -20.0f || aDistance > static_cast<float>(theMaxDistance))
+		{
+			continue;
+		}
+		if (aBest == nullptr || aZombieX < aBestX)
+		{
+			aBest = aZombie;
+			aBestX = aZombieX;
+		}
+	}
+	return aBest;
+}
+
+static void UpdateBluefish(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishState == 1)
+	{
+		if (thePlant->mFishFrame >= 240)
+		{
+			SetState(thePlant, 0);
+		}
+		return;
+	}
+
+	if (thePlant->mFishAux % 90 != 0)
+	{
+		return;
+	}
+
+	Zombie* aZombie = FindZombieAhead(thePlant, 700);
+	if (aZombie == nullptr)
+	{
+		return;
+	}
+
+	aZombie->TakeDamage(100, 0);
+	mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
+	SetState(thePlant, 1);
+}
+
+static void UpdateGunfish(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	thePlant->mFishAux2++;
+
+	// 低血糖昏睡
+	if (thePlant->mFishState == 0 && thePlant->mFishAux2 > 900 && thePlant->mFishAux % 200 == 0)
+	{
+		SetState(thePlant, 3);
+		thePlant->mFishAux2 = 0;
+		return;
+	}
+	if (thePlant->mFishState == 3)
+	{
+		if (thePlant->mFishAux % 600 == 0)
+		{
+			SetState(thePlant, 0);
+		}
+		return;
+	}
+
+	if (thePlant->mFishAux % 60 != 0)
+	{
+		return;
+	}
+
+	Zombie* aZombie = FindZombieAhead(thePlant, 900);
+	if (aZombie == nullptr)
+	{
+		return;
+	}
+	aZombie->TakeDamage(25, 0);
+	SetState(thePlant, 1);
+}
+
+static void UpdateTokenfish(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 120 != 0)
+	{
+		return;
+	}
+	Zombie* aZombie = FindZombieAhead(thePlant, 500);
+	if (aZombie == nullptr)
+	{
+		return;
+	}
+	aZombie->TakeDamage(20, 0);
+	SetState(thePlant, 1);
+}
+
+static void UpdateQtanfish(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 150 != 0)
+	{
+		return;
+	}
+	Zombie* aZombie = FindZombieAhead(thePlant, 500);
+	if (aZombie == nullptr)
+	{
+		return;
+	}
+	aZombie->TakeDamage(15, 0);
+}
+
+static void UpdateGptfish(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 1200 != 0)
+	{
+		return;
+	}
+	// TODO: 产卡牌（下一轮接 Coin/SeedPacket）
+	SetState(thePlant, 1);
+}
+
+static void UpdateEatrice(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 45 != 0)
+	{
+		return;
+	}
+	Zombie* aZombie = FindZombieAhead(thePlant, 250);
+	if (aZombie == nullptr)
+	{
+		return;
+	}
+	aZombie->TakeDamage(10, 0);
+}
+
+static void UpdateUsersunflower(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 400 == 0)
+	{
+		SetState(thePlant, thePlant->mFishState == 0 ? 1 : 0);
+	}
+}
+
+static void UpdateClaude(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 150 != 0)
+	{
+		return;
+	}
+	Zombie* aZombie = FindZombieAhead(thePlant, 450);
+	if (aZombie == nullptr)
+	{
+		return;
+	}
+	aZombie->TakeDamage(40, 0);
+}
+
+static void UpdateRicecooker(Plant* thePlant)
+{
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux % 600 == 0)
+	{
+		SetState(thePlant, thePlant->mFishState == 0 ? 1 : 0);
+	}
+}
+
+}  // namespace
+
+bool IsModSeed(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	return ValidIndex(aIndex);
+}
+
+bool IsFishPlant(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	return ValidIndex(aIndex) && theSeedType != SeedType::SEED_RICECOOKER && theSeedType != SeedType::SEED_RICE;
+}
+
+bool IsRiceSeed(SeedType theSeedType)
+{
+	return theSeedType == SeedType::SEED_RICE;
+}
+
+bool IsRiceCooker(SeedType theSeedType)
+{
+	return theSeedType == SeedType::SEED_RICECOOKER;
+}
+
+std::string GetName(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	if (!ValidIndex(aIndex))
+	{
+		return std::string();
+	}
+	return std::string(DescOf(aIndex).theName);
+}
+
+std::string GetToolTip(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	if (!ValidIndex(aIndex))
+	{
+		return std::string();
+	}
+	return std::string(DescOf(aIndex).theToolTip);
+}
+
+int GetHealth(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	return ValidIndex(aIndex) ? DescOf(aIndex).theHealth : 300;
+}
+
+int GetCost(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	return ValidIndex(aIndex) ? DescOf(aIndex).theCost : 100;
+}
+
+int GetRefreshTime(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	return ValidIndex(aIndex) ? DescOf(aIndex).theRefreshTime : 750;
+}
+
+int GetSubclass(SeedType theSeedType)
+{
+	int32_t aIndex = SeedIndex(theSeedType);
+	return ValidIndex(aIndex) ? DescOf(aIndex).theSubclass : 0;
+}
+
+void PlantInit(Plant* thePlant)
+{
+	if (thePlant == nullptr || !IsModSeed(thePlant->mSeedType))
+	{
+		return;
+	}
+
+	thePlant->mFishState = 0;
+	thePlant->mFishTick = 0;
+	thePlant->mFishFrame = 0;
+	thePlant->mFishAux = 0;
+	thePlant->mFishAux2 = 0;
+
+	if (thePlant->mSeedType == SeedType::SEED_BLUEFISH && RandRangeInt(0, 3) == 0)
+	{
+		// 戴钢盆：加血（视觉上后续用 steelpot.png 叠加）
+		thePlant->mPlantHealth += 300;
+		thePlant->mPlantMaxHealth += 300;
+		thePlant->mFishAux2 = 1;
+	}
+}
+
+void Update(Plant* thePlant)
+{
+	if (thePlant == nullptr || !IsModSeed(thePlant->mSeedType))
+	{
+		return;
+	}
+
+	AdvanceAnimation(thePlant);
+
+	switch (thePlant->mSeedType)
+	{
+	case SeedType::SEED_BLUEFISH:
+		UpdateBluefish(thePlant);
+		break;
+	case SeedType::SEED_GUNFISH:
+		UpdateGunfish(thePlant);
+		break;
+	case SeedType::SEED_TOKENFISH:
+		UpdateTokenfish(thePlant);
+		break;
+	case SeedType::SEED_QTANFISH:
+		UpdateQtanfish(thePlant);
+		break;
+	case SeedType::SEED_GPTFISH:
+		UpdateGptfish(thePlant);
+		break;
+	case SeedType::SEED_EATRICEFISH:
+		UpdateEatrice(thePlant);
+		break;
+	case SeedType::SEED_USERSUNFLOWER:
+		UpdateUsersunflower(thePlant);
+		break;
+	case SeedType::SEED_CLAUDE:
+		UpdateClaude(thePlant);
+		break;
+	case SeedType::SEED_RICECOOKER:
+		UpdateRicecooker(thePlant);
+		break;
+	default:
+		break;
+	}
+}
+
+void Draw(Plant* thePlant, Graphics* g)
+{
+	if (thePlant == nullptr || g == nullptr || !IsModSeed(thePlant->mSeedType))
+	{
+		return;
+	}
+
+	Image* aImage = CurrentFrame(thePlant);
+	if (aImage == nullptr)
+	{
+		return;
+	}
+
+	float aPosX = 40.0f - aImage->mWidth * 0.5f;
+	float aPosY = 80.0f - aImage->mHeight + 6.0f;
+	g->DrawImageF(aImage, aPosX, aPosY);
+}
+
+void DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePosY)
+{
+	if (g == nullptr || !IsModSeed(theSeedType))
+	{
+		return;
+	}
+
+	Image* aImage = LoadFrame(theSeedType, 0, 0);
+	if (aImage == nullptr)
+	{
+		return;
+	}
+
+	float aScale = 62.0f / static_cast<float>(std::max(aImage->mWidth, aImage->mHeight));
+	int32_t aWidth = static_cast<int32_t>(aImage->mWidth * aScale);
+	int32_t aHeight = static_cast<int32_t>(aImage->mHeight * aScale);
+	int32_t aDrawX = static_cast<int32_t>(thePosX) + 35 - aWidth / 2;
+	int32_t aDrawY = static_cast<int32_t>(thePosY) + 70 - aHeight;
+	g->DrawImage(aImage, aDrawX, aDrawY, aWidth, aHeight);
+}
+
+void OnRicePlanted(Plant* theTargetPlant)
+{
+	if (theTargetPlant == nullptr || !IsFishPlant(theTargetPlant->mSeedType))
+	{
+		return;
+	}
+	// 白饭 buff：暂存到 mFishAux2 作为剩余时间（后续各鱼按需消费）
+	theTargetPlant->mFishAux2 = 1200;
+	theTargetPlant->mPlantHealth += 100;
+	theTargetPlant->mPlantMaxHealth += 100;
+}
+
+}  // namespace FishMod

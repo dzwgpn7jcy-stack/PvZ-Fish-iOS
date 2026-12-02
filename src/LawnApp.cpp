@@ -29,6 +29,7 @@
 #include "Lawn/LawnCommon.h"
 #include "Lawn/Board.h"
 #include "Lawn/Plant.h"
+#include "Lawn/FishMod.h"
 #include "Lawn/Zombie.h"
 #include "Lawn/Cutscene.h"
 #include "GameConstants.h"
@@ -2259,7 +2260,7 @@ int LawnApp::GetSeedsAvailable()
 	int aLevel = mPlayerInfo->GetLevel();
 	if (HasFinishedAdventure() || aLevel > 50)
 	{
-		return 49;
+		return NUM_SEEDS_IN_CHOOSER;
 	}
 
 	SeedType aSeedTypeMax = GetAwardSeedForLevel(aLevel);
@@ -2268,6 +2269,9 @@ int LawnApp::GetSeedsAvailable()
 
 bool LawnApp::HasSeedType(SeedType theSeedType)
 {
+	if (FishMod::IsModSeed(theSeedType))
+		return true;
+
 	if (IsTrialStageLocked() && theSeedType >= SeedType::SEED_JALAPENO)
 		return false;
 

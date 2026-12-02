@@ -7632,6 +7632,31 @@ void Board::KeyDown(KeyCode theKey)
 {
 	DoTypingCheck(theKey);
 
+	// 大肥鱼 Mod 调试按键：0-9 直接在场上种出 Mod 植物（桌面版有键盘时用来验收）
+	{
+		int aKeyChar = static_cast<int>(theKey);
+		if (aKeyChar >= '0' && aKeyChar <= '9')
+		{
+			static const SeedType aDebugSeeds[] = {
+				SeedType::SEED_BLUEFISH,
+				SeedType::SEED_GUNFISH,
+				SeedType::SEED_TOKENFISH,
+				SeedType::SEED_QTANFISH,
+				SeedType::SEED_GPTFISH,
+				SeedType::SEED_EATRICEFISH,
+				SeedType::SEED_USERSUNFLOWER,
+				SeedType::SEED_CLAUDE,
+				SeedType::SEED_RICECOOKER,
+				SeedType::SEED_RICE,
+			};
+			int aIndex = (aKeyChar == '0') ? 9 : (aKeyChar - '1');
+			int aGridX = 1 + (aIndex % 5);
+			int aGridY = 1 + (aIndex / 5);
+			AddPlant(aGridX, aGridY, aDebugSeeds[aIndex], SeedType::SEED_NONE);
+			return;
+		}
+	}
+
 	if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO &&
 		mApp->mGameMode != GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN &&
 		mApp->mGameMode != GameMode::GAMEMODE_TREE_OF_WISDOM)

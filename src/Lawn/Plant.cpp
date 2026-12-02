@@ -42,6 +42,7 @@
 #include "../PvzpLib/EffectSystem.h"
 #include "../PvzpLib/PvzpStringFile.h"
 #include "Widget/AchievementsScreen.h"
+#include "FishMod.h"
 #include <algorithm>
 #include <format>
 
@@ -98,7 +99,18 @@ constinit const PlantDefinition gPlantDefs[SeedType::NUM_SEED_TYPES] = {
 	{ .mSeedType = SeedType::SEED_EXPLODE_O_NUT,     .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_WALLNUT,       .mPacketIndex = 2,  .mSeedCost = 0,   .mRefreshTime = 3000,   .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "EXPLODE_O_NUT" },
 	{ .mSeedType = SeedType::SEED_GIANT_WALLNUT,     .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_WALLNUT,       .mPacketIndex = 2,  .mSeedCost = 0,   .mRefreshTime = 3000,   .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "GIANT_WALLNUT" },
 	{ .mSeedType = SeedType::SEED_SPROUT,            .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_ZENGARDEN_SPROUT, .mPacketIndex = 33, .mSeedCost = 0,   .mRefreshTime = 3000,   .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "SPROUT" },
-	{ .mSeedType = SeedType::SEED_LEFTPEATER,        .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_REPEATER,      .mPacketIndex = 5,  .mSeedCost = 200, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_SHOOTER, .mLaunchRate = 150,  .mPlantName = "REPEATER" }
+	{ .mSeedType = SeedType::SEED_LEFTPEATER,        .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_REPEATER,      .mPacketIndex = 5,  .mSeedCost = 200, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_SHOOTER, .mLaunchRate = 150,  .mPlantName = "REPEATER" },
+	// 大肥鱼 Mod：全部不用骨骼动画（REANIM_NONE），走 FishMod 的 PNG 帧序列
+	{ .mSeedType = SeedType::SEED_BLUEFISH,          .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 100, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_BLUEFISH" },
+	{ .mSeedType = SeedType::SEED_GUNFISH,           .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 200, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_GUNFISH" },
+	{ .mSeedType = SeedType::SEED_TOKENFISH,         .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 50,  .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_TOKENFISH" },
+	{ .mSeedType = SeedType::SEED_QTANFISH,          .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 175, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_QTANFISH" },
+	{ .mSeedType = SeedType::SEED_GPTFISH,           .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 150, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_GPTFISH" },
+	{ .mSeedType = SeedType::SEED_EATRICEFISH,       .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 175, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_EATRICE" },
+	{ .mSeedType = SeedType::SEED_USERSUNFLOWER,     .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 50,  .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_USER_SUN" },
+	{ .mSeedType = SeedType::SEED_CLAUDE,            .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 350, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_CLAUDE" },
+	{ .mSeedType = SeedType::SEED_RICECOOKER,        .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 100, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_RICECOOKER" },
+	{ .mSeedType = SeedType::SEED_RICE,              .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_NONE,          .mPacketIndex = 0,  .mSeedCost = 25,  .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "FISH_RICE" }
 };
 
 Plant::Plant()
@@ -490,6 +502,9 @@ void Plant::PlantInitialize(int theGridX, int theGridY, SeedType theSeedType, Se
 		mPlantHealth *= 2;
 	}
 	mPlantMaxHealth = mPlantHealth;
+
+	// 大肥鱼 Mod：初始化帧动画/血量修正（必须在 mPlantMaxHealth 定下来之后）
+	FishMod::PlantInit(this);
 
 	if (mSeedType != SeedType::SEED_FLOWERPOT && IsOnBoard())
 	{
@@ -2866,6 +2881,16 @@ void Plant::Update()
 
 	if (doUpdate)
 	{
+		if (FishMod::IsModSeed(mSeedType))
+		{
+			FishMod::Update(this);
+
+			if (mPlantHealth < 0)
+				Die();
+
+			return;
+		}
+
 		UpdateAbilities();
 		Animate();
 
@@ -3936,6 +3961,12 @@ void Plant::DrawShadow(Sexy::Graphics* g, float theOffsetX, float theOffsetY)
 
 void Plant::Draw(Graphics* g)
 {
+	if (FishMod::IsModSeed(mSeedType))
+	{
+		FishMod::Draw(this, g);
+		return;
+	}
+
 	float aOffsetX = 0.0f;
 	float aOffsetY = PlantDrawHeightOffset(mBoard, this, mSeedType, mPlantCol, mRow);
 	if (Plant::IsFlying(mSeedType) && mSquished)
@@ -4098,6 +4129,12 @@ void Plant::Draw(Graphics* g)
 
 void Plant::DrawSeedType(Graphics* g, SeedType theSeedType, SeedType theImitaterType, DrawVariation theDrawVariation, float thePosX, float thePosY)
 {
+	if (FishMod::IsModSeed(theSeedType))
+	{
+		FishMod::DrawSeedIcon(g, theSeedType, thePosX, thePosY);
+		return;
+	}
+
 	Graphics aSeedG(*g);
 	int aCelRow = 0;
 	int aCelCol = 2;
@@ -4973,6 +5010,11 @@ const PlantDefinition& GetPlantDefinition(SeedType theSeedType)
 
 int Plant::GetCost(SeedType theSeedType, SeedType theImitaterType)
 {
+	if (FishMod::IsModSeed(theSeedType))
+	{
+		return FishMod::GetCost(theSeedType);
+	}
+
 	if (gLawnApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED || gLawnApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED_TWIST)
 	{
 		if (theSeedType == SeedType::SEED_REPEATER)
@@ -5036,6 +5078,11 @@ int Plant::GetCost(SeedType theSeedType, SeedType theImitaterType)
 
 std::string Plant::GetNameString(SeedType theSeedType, SeedType theImitaterType)
 {
+	if (FishMod::IsModSeed(theSeedType))
+	{
+		return FishMod::GetName(theSeedType);
+	}
+
 	const PlantDefinition& aPlantDef = GetPlantDefinition(theSeedType);
 	std::string aName = std::format("[{}]", aPlantDef.mPlantName);
 	std::string aTranslatedName(PvzpStringTranslate(aName));
@@ -5053,6 +5100,11 @@ std::string Plant::GetNameString(SeedType theSeedType, SeedType theImitaterType)
 
 std::string Plant::GetToolTip(SeedType theSeedType)
 {
+	if (FishMod::IsModSeed(theSeedType))
+	{
+		return FishMod::GetToolTip(theSeedType);
+	}
+
 	const PlantDefinition& aPlantDef = GetPlantDefinition(theSeedType);
 	std::string aToolTip = std::format("[{}_TOOLTIP]", aPlantDef.mPlantName);
 	return std::string(PvzpStringTranslate(aToolTip));
@@ -5060,6 +5112,11 @@ std::string Plant::GetToolTip(SeedType theSeedType)
 
 int Plant::GetRefreshTime(SeedType theSeedType, SeedType theImitaterType)
 {
+	if (FishMod::IsModSeed(theSeedType))
+	{
+		return FishMod::GetRefreshTime(theSeedType);
+	}
+
 	if (Challenge::IsZombieSeedType(theSeedType))
 	{
 		return 0;

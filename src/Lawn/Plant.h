@@ -213,6 +213,13 @@ public:
 	bool                    mIsOnBoard;
 	bool                    mHighlighted;
 
+	// 大肥鱼 Mod：帧动画与行为状态
+	int32_t                 mFishState;
+	int32_t                 mFishTick;
+	int32_t                 mFishFrame;
+	int32_t                 mFishAux;
+	int32_t                 mFishAux2;
+
 public:
 	Plant();
 
