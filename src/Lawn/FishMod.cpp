@@ -61,6 +61,7 @@ static bool		sShopOpen = false;
 static bool		sHammerArmed = false;
 static constexpr int cHammerCost = 500;
 static SharedImageRef sSteelPot;
+static SharedImageRef sGunImage;
 
 // 场上 Token：token来 产出来，点一下收进鲸元，干饭鱼会自动吸
 struct TokenItem
@@ -994,7 +995,32 @@ void Draw(Plant* thePlant, Graphics* g)
 	}
 	float aPosX = 40.0f - aImage->mWidth * 0.5f;
 	float aPosY = 80.0f - aBottom;
+
+	// Q弹大肥鱼：踩点小跳，画面上更活泼
+	if (thePlant->mSeedType == SeedType::SEED_QTANFISH)
+	{
+		const int32_t aPhase = thePlant->mFishTick % 40;
+		const int32_t aLift = aPhase < 20 ? aPhase / 5 : (40 - aPhase) / 5;
+		aPosY -= static_cast<float>(aLift) * 2.0f;
+	}
+
 	g->DrawImageF(aImage, aPosX, aPosY);
+
+	// 打枪蓝色大肥鱼：枪是独立的贴图，底边对齐画布底部
+	if (thePlant->mSeedType == SeedType::SEED_GUNFISH)
+	{
+		Image* aGun = sGunImage;
+		if (aGun == nullptr)
+		{
+			bool aIsNew = false;
+			sGunImage = gSexyAppBase->GetSharedImage("images\\gptfish\\gpt_gun.png", "", &aIsNew);
+			aGun = sGunImage;
+		}
+		if (aGun != nullptr)
+		{
+			g->DrawImageF(aGun, aPosX, aPosY - 17.0f);
+		}
+	}
 
 	// 戴钢盆的蓝色大肥鱼：头顶多一层钢盆
 	if (thePlant->mSeedType == SeedType::SEED_BLUEFISH && thePlant->mFishAux2 == 1)
@@ -1113,7 +1139,7 @@ static constexpr int cKickBarX = 300;
 static constexpr int cKickBarY = 470;
 
 static SharedImageRef sPowerBarImage;
-static SharedImageRef sPointerImage;
+static SharedImageRef sDialImage;
 
 static Plant* FindClaude(Board* theBoard)
 {
@@ -1396,7 +1422,9 @@ static void DrawTokens(Graphics* g)
 		}
 		g->SetColorizeImages(true);
 		g->SetColor(Color(255, 255, 255, static_cast<int>(255 * aAlpha)));
-		g->DrawImageF(aImage, aItem.mX - aImage->mWidth * 0.5f, aItem.mY - aImage->mHeight * 0.5f);
+		const int aSize = 44;
+		Rect aDest(static_cast<int>(aItem.mX) - aSize / 2, static_cast<int>(aItem.mY) - aSize / 2, aSize, aSize);
+		g->DrawImage(aImage, aDest, Rect(0, 0, aImage->mWidth, aImage->mHeight));
 		g->SetColorizeImages(false);
 	}
 }
@@ -1446,6 +1474,18 @@ static void DrawMinigames(Board* theBoard, Graphics* g)
 	if (sKickAiming)
 	{
 		const int32_t aPower = KickPower();
+		Image* aBar = sPowerBarImage;
+		if (aBar == nullptr)
+		{
+			bool aIsNew = false;
+			sPowerBarImage = gSexyAppBase->GetSharedImage("images\\claudekick\\soccer_powerbar.png", "", &aIsNew);
+			aBar = sPowerBarImage;
+		}
+		if (aBar != nullptr)
+		{
+			g->DrawImage(aBar, Rect(cKickBarX - 4, cKickBarY - 8, cKickBarW + 8, cKickBarH + 16),
+				Rect(0, 0, aBar->mWidth, aBar->mHeight));
+		}
 		g->SetColor(Color(8, 24, 36, 220));
 		g->FillRect(cKickBarX, cKickBarY, cKickBarW, cKickBarH);
 		g->SetColor(Color(255, 200, 60, 240));
@@ -1455,18 +1495,19 @@ static void DrawMinigames(Board* theBoard, Graphics* g)
 		PvzpDrawString(g, std::format("力度 {}  再点一下踢出", aPower), cKickBarX, cKickBarY - 20,
 			Sexy::FONT_HOUSEOFTERROR16, Color(255, 240, 200), DrawStringJustification::DS_ALIGN_LEFT);
 
-		Image* aPointer = sPointerImage;
-		if (aPointer == nullptr)
+		Image* aDial = sDialImage;
+		if (aDial == nullptr)
 		{
 			bool aIsNew = false;
-			sPointerImage = gSexyAppBase->GetSharedImage("images\\claudekick\\soccer_pointer.png", "", &aIsNew);
-			aPointer = sPointerImage;
+			sDialImage = gSexyAppBase->GetSharedImage("images\\claudekick\\soccer_dial.png", "", &aIsNew);
+			aDial = sDialImage;
 		}
 		Plant* aClaude = FindClaude(theBoard);
-		if (aPointer != nullptr && aClaude != nullptr)
+		if (aDial != nullptr && aClaude != nullptr)
 		{
 			const double aAngle = static_cast<double>(sKickPhase % 80) / 80.0 * 6.2831853;
-			g->DrawImageRotatedF(aPointer, aClaude->mX - 10.0f, aClaude->mY - 70.0f, aAngle);
+			g->DrawImageRotatedF(aDial, aClaude->mX - aDial->mWidth * 0.5f + 40.0f,
+				aClaude->mY - aDial->mHeight * 0.5f + 40.0f, aAngle);
 		}
 	}
 
