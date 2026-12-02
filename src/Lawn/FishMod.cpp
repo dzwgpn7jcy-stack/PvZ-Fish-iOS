@@ -424,7 +424,7 @@ static void UpdateGptfish(Plant* thePlant)
 	// GPT 画师：产一张蓝色大肥鱼卡（把种子栏里最靠前的槽换成可用的蓝色大肥鱼）
 	if (thePlant->mBoard != nullptr && thePlant->mBoard->mSeedBank != nullptr)
 	{
-		SeedBank* aBank = thePlant->mBoard->mSeedBank;
+		SeedBank* aBank = thePlant->mBoard->mSeedBank.get();
 		for (int i = 0; i < aBank->mNumPackets; i++)
 		{
 			SeedPacket& aPacket = aBank->mSeedPackets[i];
