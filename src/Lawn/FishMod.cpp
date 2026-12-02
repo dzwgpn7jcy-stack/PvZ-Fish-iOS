@@ -2274,7 +2274,11 @@ static void LoadTitleArt()
 	sTitleBg = gSexyAppBase->GetSharedImage("images\\pvzp\\title_background.png", "", &aIsNew);
 	sTitleLogo = gSexyAppBase->GetSharedImage("images\\pvzp\\title_addon.png", "", &aIsNew);
 	sTitleSign = gSexyAppBase->GetSharedImage("images\\pvzp\\author_sign.png", "", &aIsNew);
-	FishLog("[title] bg=%d logo=%d sign=%d", sTitleBg ? 1 : 0, sTitleLogo ? 1 : 0, sTitleSign ? 1 : 0);
+	Image* aBgImg = sTitleBg;
+	Image* aLogoImg = sTitleLogo;
+	Image* aSignImg = sTitleSign;
+	FishLog("[title] bg=%d logo=%d sign=%d", aBgImg != nullptr ? 1 : 0, aLogoImg != nullptr ? 1 : 0,
+		aSignImg != nullptr ? 1 : 0);
 }
 
 void DrawTitleBackground(Sexy::Graphics* theGraphics, int theWidth, int theHeight)
