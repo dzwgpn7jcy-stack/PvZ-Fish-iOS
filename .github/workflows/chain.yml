@@ -1,0 +1,13 @@
+name: chain
+on:
+  workflow_dispatch:
+jobs:
+  warmup:
+    runs-on: macos-15
+    steps:
+    - run: "echo warmup $(hostname)"
+  build:
+    needs: warmup
+    runs-on: macos-15
+    steps:
+    - run: "echo build $(hostname); sleep 20"
