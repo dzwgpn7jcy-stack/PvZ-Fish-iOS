@@ -1,0 +1,85 @@
+name: build
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
+
+jobs:
+  linux-compile-check:
+    name: Compile check (Arch Linux x86_64)
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install deps
+      run: |
+        pacman -Syu --noconfirm
+        pacman -S --noconfirm cmake ninja libjpeg-turbo libopenmpt libpng sdl3 sdl3_mixer git
+    - name: Configure and build
+      run: |
+        cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release
+        cmake --build build
+        ls -l build/pvz-portable
+
+  ios-unsigned-ipa:
+    name: iOS arm64 unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 180
+    env:
+      IOS_DEPLOY_TARGET: 16.4
+    steps:
+    - uses: actions/checkout@v4
+    - name: Toolchain info
+      run: |
+        sw_vers
+        xcodebuild -version
+        clang --version | head -3
+    - name: Cache vcpkg
+      uses: actions/cache@v4
+      with:
+        path: vcpkg-cache
+        key: vcpkg-ios-arm64-${{ hashFiles('vcpkg.json','vcpkg-configuration.json','CMake/triplets/arm64-ios.cmake') }}
+        restore-keys: vcpkg-ios-arm64-
+    - name: Setup vcpkg
+      uses: lukka/run-vcpkg@v11
+      with:
+        vcpkgDirectory: ${{ github.workspace }}/vcpkg
+    - name: Configure
+      run: |
+        cmake -B build-ios \
+          -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake \
+          -DVCPKG_OVERLAY_TRIPLETS=$GITHUB_WORKSPACE/CMake/triplets \
+          -DVCPKG_TARGET_TRIPLET=arm64-ios \
+          -DCMAKE_SYSTEM_NAME=iOS \
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=16.4 \
+          -DCMAKE_OSX_ARCHITECTURES=arm64 \
+          -DCMAKE_BUILD_TYPE=Release \
+          -G Xcode
+    - name: Build
+      run: |
+        set -o pipefail
+        cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_BITCODE=NO 2>&1 | tail -60
+    - name: Package unsigned IPA
+      run: |
+        set -e
+        APP=$(find build-ios -name "pvz-portable.app" -path "*Release*" | head -1)
+        echo "app: $APP"
+        test -n "$APP"
+        mkdir -p dist/Payload
+        cp -R "$APP" dist/Payload/
+        cd dist
+        zip -r -y pvz-portable-ios-arm64.ipa Payload
+        ls -l
+    - uses: actions/upload-artifact@v4
+      with:
+        name: pvz-portable-ios-unsigned
+        path: dist/*.ipa
+        if-no-files-found: error
