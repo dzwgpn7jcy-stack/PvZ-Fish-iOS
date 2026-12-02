@@ -7684,6 +7684,31 @@ void Board::KeyDown(KeyCode theKey)
 			AddPlant(aGridX, aGridY, aDebugSeeds[aIndex], SeedType::SEED_NONE);
 			return;
 		}
+		// b: 把种子槽前 10 个换成 Mod 种子，方便直接用鼠标种
+		if (aKeyChar == 'b' || aKeyChar == 'B')
+		{
+			static const SeedType aBankSeeds[] = {
+				SeedType::SEED_BLUEFISH,
+				SeedType::SEED_GUNFISH,
+				SeedType::SEED_TOKENFISH,
+				SeedType::SEED_QTANFISH,
+				SeedType::SEED_GPTFISH,
+				SeedType::SEED_EATRICEFISH,
+				SeedType::SEED_USERSUNFLOWER,
+				SeedType::SEED_CLAUDE,
+				SeedType::SEED_RICECOOKER,
+				SeedType::SEED_RICE,
+			};
+			for (int i = 0; i < 10 && i < mSeedBank->mNumPackets; i++)
+			{
+				SeedPacket& aPacket = mSeedBank->mSeedPackets[i];
+				aPacket.mPacketType = aBankSeeds[i];
+				aPacket.mRefreshing = false;
+				aPacket.mRefreshCounter = 0;
+				aPacket.mRefreshTime = 0;
+			}
+			return;
+		}
 	}
 
 	if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO &&
