@@ -39,6 +39,7 @@
 #include "Widget/AwardScreen.h"
 #include "../PvzpLib/Trail.h"
 #include "Widget/ChallengeScreen.h"
+#include "FishMod.h"
 #include "../PvzpLib/PvzpDebug.h"
 #include "../PvzpLib/PvzpFoley.h"
 #include "Widget/SeedChooserScreen.h"
@@ -2742,6 +2743,21 @@ PlantingReason Board::CanPlantAt(int theGridX, int theGridY, SeedType theSeedTyp
 
 		return PlantingReason::PLANTING_OK;
 	}
+	if (theSeedType == SeedType::SEED_RICE)
+	{
+		// 白饭只能喂给格子里的鱼
+		Plant* aRiceTarget = aPlantOnLawn.mNormalPlant;
+		if (aRiceTarget == nullptr || !FishMod::IsFishPlant(aRiceTarget->mSeedType))
+		{
+			return PlantingReason::PLANTING_NOT_HERE;
+		}
+		if (aRiceTarget->mFishAux2 > 0)
+		{
+			return PlantingReason::PLANTING_NOT_HERE;
+		}
+
+		return PlantingReason::PLANTING_OK;
+	}
 	if (aHasGrave)
 	{
 		return Plant::IsFlying(theSeedType) ? PlantingReason::PLANTING_OK : PlantingReason::PLANTING_NOT_ON_GRAVE;
@@ -3829,6 +3845,19 @@ void Board::MouseDownWithPlant(int x, int y, int theClickCount)
 		if (aNormalPlant)
 		{
 			aNormalPlant->Die();
+		}
+	}
+
+	// 白饭不生成植物，直接喂给格子里的鱼
+	if (aPlantingSeedType == SeedType::SEED_RICE && mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK)
+	{
+		Plant* aRiceTarget = GetTopPlantAt(aGridX, aGridY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
+		if (aRiceTarget != nullptr && FishMod::IsFishPlant(aRiceTarget->mSeedType))
+		{
+			FishMod::OnRicePlanted(aRiceTarget);
+			mSeedBank->mSeedPackets[mCursorObject->mSeedBankIndex].WasPlanted();
+			ClearCursor();
+			return;
 		}
 	}
 

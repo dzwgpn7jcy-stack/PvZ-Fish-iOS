@@ -563,6 +563,26 @@ void Update(Plant* thePlant)
 	}
 }
 
+// 每种鱼首帧美术在画布里的底部像素行（离线量出来的 alpha 包围盒底），
+// 用它当锚点：画布顶部 = 格子底(80) - 底部像素行，鱼脚就落在格子里。
+static float ArtBottom(SeedType theSeedType)
+{
+	switch (theSeedType)
+	{
+	case SeedType::SEED_BLUEFISH: return 120.0f;
+	case SeedType::SEED_GUNFISH: return 117.0f;
+	case SeedType::SEED_TOKENFISH: return 121.0f;
+	case SeedType::SEED_QTANFISH: return 133.0f;
+	case SeedType::SEED_GPTFISH: return 134.0f;
+	case SeedType::SEED_EATRICEFISH: return 56.0f;
+	case SeedType::SEED_USERSUNFLOWER: return 41.0f;
+	case SeedType::SEED_CLAUDE: return 125.0f;
+	case SeedType::SEED_RICECOOKER: return 116.0f;
+	case SeedType::SEED_RICE: return 96.0f;
+	default: return 0.0f;
+	}
+}
+
 void Draw(Plant* thePlant, Graphics* g)
 {
 	if (thePlant == nullptr || g == nullptr || !IsModSeed(thePlant->mSeedType))
@@ -576,8 +596,13 @@ void Draw(Plant* thePlant, Graphics* g)
 		return;
 	}
 
+	float aBottom = ArtBottom(thePlant->mSeedType);
+	if (aBottom <= 0.0f)
+	{
+		aBottom = static_cast<float>(aImage->mHeight);
+	}
 	float aPosX = 40.0f - aImage->mWidth * 0.5f;
-	float aPosY = 80.0f - aImage->mHeight + 6.0f;
+	float aPosY = 80.0f - aBottom;
 	g->DrawImageF(aImage, aPosX, aPosY);
 }
 
