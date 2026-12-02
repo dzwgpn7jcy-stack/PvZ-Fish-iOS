@@ -11,10 +11,37 @@
 #include "../PvzpLib/PvzpCommon.h"
 #include "../SexyAppFramework/graphics/Graphics.h"
 #include "../SexyAppFramework/graphics/Image.h"
+#include "../SexyAppFramework/graphics/SharedImage.h"
 #include "../SexyAppFramework/paklib/PakInterface.h"
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <format>
 #include <string>
+
+// ---------------------------------------------------------------------------
+// debug log: fishmod.log in the working directory
+// ---------------------------------------------------------------------------
+static FILE* sFishLog = nullptr;
+
+static void FishLog(const char* theFormat, ...)
+{
+	if (sFishLog == nullptr)
+	{
+		sFishLog = fopen("fishmod.log", "w");
+		if (sFishLog == nullptr)
+		{
+			return;
+		}
+	}
+
+	va_list anArgs;
+	va_start(anArgs, theFormat);
+	vfprintf(sFishLog, theFormat, anArgs);
+	va_end(anArgs);
+	fputc('\n', sFishLog);
+	fflush(sFishLog);
+}
 
 namespace FishMod
 {
@@ -111,7 +138,7 @@ static constexpr int32_t cMaxFrames = 256;
 
 struct FrameCache
 {
-	Image*	theFrames[cMaxStates][cMaxFrames];
+	SharedImageRef	theFrames[cMaxStates][cMaxFrames];
 	bool	theLoaded[cMaxStates];
 };
 
@@ -162,13 +189,17 @@ static Image* LoadFrame(SeedType theSeedType, int32_t theState, int32_t theFrame
 			for (int32_t i = 0; i < aCount && i < cMaxFrames; i++)
 			{
 				std::string aPath = std::format("{}/{}{:0{}}.png", aSeq->theDir, aSeq->thePrefix, i, aSeq->theDigits);
-				Image* aImage = nullptr;
-				if (gPakInterface != nullptr && gPakInterface->Contains(aPath))
+				if (gPakInterface == nullptr || gSexyAppBase == nullptr || !gPakInterface->Contains(aPath))
 				{
-					bool aIsNew = false;
-					aImage = gSexyAppBase->GetSharedImage(aPath, "", &aIsNew);
+					FishLog("[miss] %s", aPath.c_str());
+					continue;
 				}
-				aCache.theFrames[theState][i] = aImage;
+
+				bool aIsNew = false;
+				// Keep the SharedImageRef: a bare Image* lets the refcount drop to zero and
+				// CleanSharedImages then frees the texture, so later use is a wild pointer
+				// (this was the 0xc0000005 crash).
+				aCache.theFrames[theState][i] = gSexyAppBase->GetSharedImage(aPath, "", &aIsNew);
 			}
 		}
 		aCache.theLoaded[theState] = true;
@@ -518,6 +549,8 @@ void PlantInit(Plant* thePlant)
 		thePlant->mPlantMaxHealth += 300;
 		thePlant->mFishAux2 = 1;
 	}
+
+	FishLog("[init] seed=%d hp=%d max=%d", (int)thePlant->mSeedType, thePlant->mPlantHealth, thePlant->mPlantMaxHealth);
 }
 
 void Update(Plant* thePlant)
@@ -528,6 +561,12 @@ void Update(Plant* thePlant)
 	}
 
 	AdvanceAnimation(thePlant);
+
+	if ((thePlant->mFishTick % 60) == 0)
+	{
+		FishLog("[upd] seed=%d tick=%d state=%d frame=%d hp=%d", (int)thePlant->mSeedType,
+			thePlant->mFishTick, thePlant->mFishState, thePlant->mFishFrame, thePlant->mPlantHealth);
+	}
 
 	switch (thePlant->mSeedType)
 	{
@@ -593,6 +632,7 @@ void Draw(Plant* thePlant, Graphics* g)
 	Image* aImage = CurrentFrame(thePlant);
 	if (aImage == nullptr)
 	{
+		FishLog("[draw-null] seed=%d state=%d frame=%d", (int)thePlant->mSeedType, thePlant->mFishState, thePlant->mFishFrame);
 		return;
 	}
 
@@ -614,6 +654,7 @@ void DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePos
 	}
 
 	Image* aImage = LoadFrame(theSeedType, 0, 0);
+	FishLog("[icon] seed=%d pos=%.1f,%.1f img=%p", (int)theSeedType, thePosX, thePosY, (void*)aImage);
 	if (aImage == nullptr)
 	{
 		return;
