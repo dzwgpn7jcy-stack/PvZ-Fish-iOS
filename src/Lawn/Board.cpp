@@ -7739,6 +7739,25 @@ void Board::KeyDown(KeyCode theKey)
 			}
 			return;
 		}
+		// s: 大白饭商店 —— 1500 鲸元买一台电饭煲，放在第一个空格
+		if (aKeyChar == 's' || aKeyChar == 'S')
+		{
+			if (FishMod::SpendYuan(this, 1500))
+			{
+				for (int y = 0; y < MAX_GRID_SIZE_Y; y++)
+				{
+					for (int x = 0; x < MAX_GRID_SIZE_X; x++)
+					{
+						if (GetTopPlantAt(x, y, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION) == nullptr)
+						{
+							AddPlant(x, y, SeedType::SEED_RICECOOKER, SeedType::SEED_NONE);
+							return;
+						}
+					}
+				}
+			}
+			return;
+		}
 		// v: 一次性把 10 种 Mod 植物全部种到场上（冒烟测试，看日志和存活情况即可）
 		if (aKeyChar == 'v' || aKeyChar == 'V')
 		{
