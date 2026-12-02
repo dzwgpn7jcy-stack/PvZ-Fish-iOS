@@ -1332,6 +1332,7 @@ void Board::InitLevel()
 	mFishRice = 0;
 	mFishYuanTotal = 0;
 	FishMod::LoadProfile(this);
+	FishMod::ResetTokens();
 	mEnableGraveStones = false;
 	mSodPosition = 0;
 	mPrevBoardResult = mApp->mBoardResult;

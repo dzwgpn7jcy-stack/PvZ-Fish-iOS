@@ -51,6 +51,9 @@ void        TickBoard(Board* theBoard);
 
 // 从存档读回鲸元总数（Board::InitLevel 调用）
 void        LoadProfile(Board* theBoard);
+
+// 新关开始时清空场上 Token（Board::InitLevel 调用）
+void        ResetTokens();
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

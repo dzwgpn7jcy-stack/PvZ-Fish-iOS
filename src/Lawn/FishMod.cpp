@@ -61,6 +61,20 @@ static bool		sShopOpen = false;
 static bool		sHammerArmed = false;
 static constexpr int cHammerCost = 500;
 static SharedImageRef sSteelPot;
+
+// 场上 Token：token来 产出来，点一下收进鲸元，干饭鱼会自动吸
+struct TokenItem
+{
+	float	mX;
+	float	mY;
+	int32_t	mLife;
+};
+
+static std::vector<TokenItem> sTokens;
+static SharedImageRef sTokenImage;
+static constexpr int cMaxTokens = 12;
+static constexpr int cTokenLife = 1800;
+
 static int32_t	Rate(int32_t theTicks);
 
 struct FrameSeq
@@ -401,9 +415,52 @@ static void UpdateGunfish(Plant* thePlant)
 	SetState(thePlant, 1);
 }
 
+static void SpawnToken(Plant* thePlant)
+{
+	if (thePlant == nullptr || thePlant->mBoard == nullptr || sTokens.size() >= cMaxTokens)
+	{
+		return;
+	}
+	TokenItem aItem;
+	aItem.mX = static_cast<float>(thePlant->mX) + 20.0f;
+	aItem.mY = static_cast<float>(thePlant->mY) + 40.0f;
+	aItem.mLife = cTokenLife;
+	sTokens.push_back(aItem);
+	FishLog("[token] spawn at %d,%d", thePlant->mX, thePlant->mY);
+}
+
+static void UpdateTokens(Plant* thePlant)
+{
+	if (thePlant == nullptr || thePlant->mBoard == nullptr || sTokens.empty())
+	{
+		return;
+	}
+
+	// 干饭鱼：吸走 220 像素内的 Token，每个 +2 鲸元
+	const float aPlantX = static_cast<float>(thePlant->mX) + 40.0f;
+	const float aPlantY = static_cast<float>(thePlant->mY) + 40.0f;
+	for (size_t i = 0; i < sTokens.size();)
+	{
+		const float aDX = sTokens[i].mX - aPlantX;
+		const float aDY = sTokens[i].mY - aPlantY;
+		if (aDX * aDX + aDY * aDY <= 220.0f * 220.0f)
+		{
+			AddYuan(thePlant->mBoard, 2);
+			sTokens.erase(sTokens.begin() + static_cast<long>(i));
+			FishLog("[token] eaten");
+			continue;
+		}
+		i++;
+	}
+}
+
 static void UpdateTokenfish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
+	if (thePlant->mFishAux % Rate(600) == 0)
+	{
+		SpawnToken(thePlant);
+	}
 	if (thePlant->mFishAux % Rate(120) != 0)
 	{
 		return;
@@ -467,6 +524,7 @@ static void UpdateEatrice(Plant* thePlant)
 	{
 		return;
 	}
+	UpdateTokens(thePlant);
 	// 电饭煲吃掉的饭变成鲸元
 	if (thePlant->mFishAux % 135 == 0 && thePlant->mBoard != nullptr)
 	{
@@ -1029,6 +1087,63 @@ static bool InRect(int x, int y, int rx, int ry, int rw, int rh)
 	return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
 }
 
+static Image* TokenImage()
+{
+	Image* aImage = sTokenImage;
+	if (aImage == nullptr)
+	{
+		bool aIsNew = false;
+		sTokenImage = gSexyAppBase->GetSharedImage("images\\gptfish\\gpt_token.png", "", &aIsNew);
+		aImage = sTokenImage;
+	}
+	return aImage;
+}
+
+static void DrawTokens(Graphics* g)
+{
+	Image* aImage = TokenImage();
+	if (aImage == nullptr || sTokens.empty())
+	{
+		return;
+	}
+	for (const TokenItem& aItem : sTokens)
+	{
+		float aAlpha = 1.0f;
+		if (aItem.mLife < 180)
+		{
+			aAlpha = static_cast<float>(aItem.mLife) / 180.0f;
+		}
+		g->SetColorizeImages(true);
+		g->SetColor(Color(255, 255, 255, static_cast<int>(255 * aAlpha)));
+		g->DrawImageF(aImage, aItem.mX - aImage->mWidth * 0.5f, aItem.mY - aImage->mHeight * 0.5f);
+		g->SetColorizeImages(false);
+	}
+}
+
+static bool CollectToken(Board* theBoard, int x, int y)
+{
+	if (theBoard == nullptr || sTokens.empty())
+	{
+		return false;
+	}
+	Image* aImage = TokenImage();
+	const float aHalfW = aImage != nullptr ? aImage->mWidth * 0.5f : 24.0f;
+	const float aHalfH = aImage != nullptr ? aImage->mHeight * 0.5f : 24.0f;
+	for (size_t i = 0; i < sTokens.size(); i++)
+	{
+		const TokenItem& aItem = sTokens[i];
+		if (x >= aItem.mX - aHalfW && x <= aItem.mX + aHalfW && y >= aItem.mY - aHalfH && y <= aItem.mY + aHalfH)
+		{
+			AddYuan(theBoard, 1);
+			theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+			sTokens.erase(sTokens.begin() + static_cast<long>(i));
+			FishLog("[token] collected");
+			return true;
+		}
+	}
+	return false;
+}
+
 void DrawHUD(Board* theBoard, Graphics* g)
 {
 	if (theBoard == nullptr || g == nullptr || theBoard->mApp->mGameScene != GameScenes::SCENE_PLAYING)
@@ -1041,6 +1156,9 @@ void DrawHUD(Board* theBoard, Graphics* g)
 		Color(255, 236, 180), DrawStringJustification::DS_ALIGN_LEFT);
 	PvzpDrawString(g, std::format("白饭 {}", theBoard->mFishRice), 528, 62, Sexy::FONT_HOUSEOFTERROR16,
 		Color(200, 240, 255), DrawStringJustification::DS_ALIGN_LEFT);
+
+	// 场上 Token
+	DrawTokens(g);
 
 	// 商店按钮
 	g->SetColor(Color(12, 40, 62, 200));
@@ -1204,6 +1322,12 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		return true;
 	}
 
+	// 点 Token 收进鲸元
+	if (CollectToken(theBoard, x, y))
+	{
+		return true;
+	}
+
 	if (sShopOpen)
 	{
 		if (InRect(x, y, cPanelX + 12, cItemCookerY, cPanelW - 24, cItemH))
@@ -1253,6 +1377,17 @@ void TickBoard(Board* theBoard)
 		return;
 	}
 
+	// Token 寿命
+	for (size_t i = 0; i < sTokens.size();)
+	{
+		if (--sTokens[i].mLife <= 0)
+		{
+			sTokens.erase(sTokens.begin() + static_cast<long>(i));
+			continue;
+		}
+		i++;
+	}
+
 	// 唱歌时回血：每 90 帧给受伤的鱼 +1 血
 	static int32_t sHealTick = 0;
 	sHealTick++;
@@ -1267,6 +1402,11 @@ void TickBoard(Board* theBoard)
 			}
 		}
 	}
+}
+
+void ResetTokens()
+{
+	sTokens.clear();
 }
 
 void LoadProfile(Board* theBoard)
