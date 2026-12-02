@@ -114,7 +114,7 @@ static constexpr int32_t		cCoinGameFrames = 1800;
 static Board*					sStockedBoard = nullptr;
 static int32_t					sFishCardCycle = 0;
 static const SeedType cFishStartCards[] = {
-	SeedType::SEED_USERSUNFLOWER, SeedType::SEED_BLUEFISH, SeedType::SEED_GUNFISH, SeedType::SEED_EATRICEFISH };
+	SeedType::SEED_EATRICEFISH, SeedType::SEED_USERSUNFLOWER, SeedType::SEED_GUNFISH, SeedType::SEED_BLUEFISH };
 static const SeedType cFishExtraCards[] = {
 	SeedType::SEED_TOKENFISH, SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH,
 	SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER, SeedType::SEED_RICE };
