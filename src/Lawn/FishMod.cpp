@@ -4,6 +4,7 @@
 #include "FishMod.h"
 
 #include "Board.h"
+#include "CutScene.h"
 #include "Plant.h"
 #include "SeedPacket.h"
 #include "Zombie.h"
