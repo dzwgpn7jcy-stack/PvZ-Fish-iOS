@@ -182,7 +182,7 @@ static const FrameSeq cEatriceSeqs[] = {
 
 static const FrameSeq cUsersunflowerSeqs[] = {
 	{ "images/usersunflower", "idle_", 4, 97, 7, true },
-	{ "images/usersunflower", "wave_", 4, 194, 7, true },
+	{ "images/usersunflower", "wave_", 4, 97, 7, true },
 };
 
 static const FrameSeq cClaudeSeqs[] = {
@@ -752,9 +752,16 @@ static bool QtanPlay(int theIndex)
 	}
 
 	const std::string anExt = LowerExt(sQtanTracks[sQtanIndex]);
-	if (!aMusic->LoadMusicFromMemory(cQtanSongId, aData.data(), aData.size(), anExt))
+	bool aLoaded = aMusic->LoadMusicFromMemory(cQtanSongId, aData.data(), aData.size(), anExt);
+	if (!aLoaded)
 	{
-		FishLog("[qtan] decode failed ext=%s", anExt.c_str());
+		// 内存解码失败（例如混音器没建起来 / 缺 mp3 解码器）时退回按路径加载
+		FishLog("[qtan] memory decode failed ext=%s, try path", anExt.c_str());
+		aLoaded = aMusic->LoadMusic(cQtanSongId, sQtanTracks[sQtanIndex]);
+	}
+	if (!aLoaded)
+	{
+		FishLog("[qtan] load failed ext=%s", anExt.c_str());
 		return false;
 	}
 
@@ -1982,6 +1989,16 @@ void TickBoard(Board* theBoard)
 	UpdateBalls(theBoard);
 	UpdateCoins(theBoard);
 
+	// 每 600 帧打一条全局状态，方便无显示器冒烟时判断关卡是否真的在推进
+	static int32_t sStatTick = 0;
+	sStatTick++;
+	if (sStatTick % 600 == 0)
+	{
+		FishLog("[stat] main=%d zombies=%d plants=%d sun=%d yuan=%d rice=%d tokens=%d", theBoard->mMainCounter,
+			static_cast<int>(theBoard->mZombies.size()), static_cast<int>(theBoard->mPlants.size()),
+			theBoard->mSunMoney, theBoard->mFishYuan, theBoard->mFishRice, static_cast<int>(sTokens.size()));
+	}
+
 	// Token 寿命
 	for (size_t i = 0; i < sTokens.size();)
 	{
@@ -2128,6 +2145,13 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 	switch (sAutoPhase)
 	{
 	case 1:
+		for (int aY = 0; aY < MAX_GRID_SIZE_Y; aY++)
+		{
+			for (int aX = 0; aX < MAX_GRID_SIZE_X; aX++)
+			{
+				FishLog("[grid] %d,%d type=%d", aX, aY, static_cast<int>(theBoard->mGridSquareType[aX][aY]));
+			}
+		}
 		AddYuan(theBoard, 3000);
 		FishLog("[autotest] add yuan, now=%d", theBoard->mFishYuan);
 		break;
