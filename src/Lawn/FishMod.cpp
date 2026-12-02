@@ -2127,8 +2127,9 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 			SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH, SeedType::SEED_EATRICEFISH,
 			SeedType::SEED_USERSUNFLOWER, SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER,
 			SeedType::SEED_BLUEFISH };
-		const int32_t aGridX = 1 + (sAutoIndex % 5);
-		const int32_t aGridY = 1 + (sAutoIndex / 5);
+		// 1-1 只有第 2-4 行是草地，前两行是泥土，所以从 y=2 开始铺
+		const int32_t aGridX = 1 + (sAutoIndex % 4);
+		const int32_t aGridY = 2 + (sAutoIndex / 4);
 		const SeedType aType = kAutoTypes[sAutoIndex];
 		const PlantingReason aReason = theBoard->CanPlantAt(aGridX, aGridY, aType);
 		if (aReason == PlantingReason::PLANTING_OK)
