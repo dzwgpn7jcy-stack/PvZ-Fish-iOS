@@ -4,7 +4,14 @@
     "libopenmpt",
     "libpng",
     "sdl3",
-    "sdl3-mixer[mpg123,libvorbis,libflac]",
+    {
+      "name": "sdl3-mixer",
+      "features": [
+        "mpg123",
+        "libvorbis",
+        "libflac"
+      ]
+    },
     "zlib"
   ]
 }
