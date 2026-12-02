@@ -907,12 +907,13 @@ void Draw(Plant* thePlant, Graphics* g)
 	// 戴钢盆的蓝色大肥鱼：头顶多一层钢盆
 	if (thePlant->mSeedType == SeedType::SEED_BLUEFISH && thePlant->mFishAux2 == 1)
 	{
-		if (sSteelPot == nullptr)
+		Image* aPot = sSteelPot;
+		if (aPot == nullptr)
 		{
 			bool aIsNew = false;
 			sSteelPot = gSexyAppBase->GetSharedImage("images\\bluefish\\steelpot.png", "", &aIsNew);
+			aPot = sSteelPot;
 		}
-		Image* aPot = sSteelPot;
 		if (aPot != nullptr)
 		{
 			g->DrawImageF(aPot, aPosX + aImage->mWidth * 0.5f - aPot->mWidth * 0.5f, aPosY - 30.0f);
