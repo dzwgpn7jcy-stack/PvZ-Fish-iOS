@@ -2039,11 +2039,17 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 	if (!sAutoStarted)
 	{
 		sAutoFrame++;
-		if (sAutoFrame < 240 || theApp->mGameScene != GameScenes::SCENE_MENU || theApp->mBoard != nullptr)
+		if (sAutoFrame % 120 == 0)
+		{
+			FishLog("[autotest] wait frame=%d scene=%d board=%p", sAutoFrame,
+				static_cast<int>(theApp->mGameScene), static_cast<void*>(theBoard));
+		}
+		// 不等标题画面被点击：加载完（约 300 帧）且还没有 Board 就直接开新局
+		if (sAutoFrame < 300 || theApp->mBoard != nullptr)
 		{
 			return;
 		}
-		FishLog("[autotest] new game");
+		FishLog("[autotest] new game at frame=%d scene=%d", sAutoFrame, static_cast<int>(theApp->mGameScene));
 		theApp->NewGame();
 		theApp->StartPlaying();
 		sAutoStarted = true;
