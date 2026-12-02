@@ -31,7 +31,7 @@ jobs:
 
   ios-unsigned-ipa:
     name: iOS arm64 unsigned IPA
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 180
     env:
       IOS_DEPLOY_TARGET: 16.4
