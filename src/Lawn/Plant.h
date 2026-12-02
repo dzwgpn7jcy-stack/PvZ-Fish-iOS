@@ -219,6 +219,7 @@ public:
 	int32_t                 mFishFrame;
 	int32_t                 mFishAux;
 	int32_t                 mFishAux2;
+	int32_t                 mFishBuff;   // 大白饭强化剩余帧数
 
 public:
 	Plant();

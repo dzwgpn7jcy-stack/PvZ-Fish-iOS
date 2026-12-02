@@ -1328,6 +1328,9 @@ void Board::InitLevel()
 {
 	mMainCounter = 0;
 	mBoardUpdateCounter = 0;
+	mFishYuan = 0;
+	mFishRice = 0;
+	mFishYuanTotal = 0;
 	mEnableGraveStones = false;
 	mSodPosition = 0;
 	mPrevBoardResult = mApp->mBoardResult;
@@ -7523,6 +7526,7 @@ void Board::Draw(Graphics* g)
 
 	mDrawCount++;
 	DrawGameObjects(g);
+	FishMod::DrawHUD(this, g);
 }
 
 void Board::SetMustacheMode(bool theEnableMustache)

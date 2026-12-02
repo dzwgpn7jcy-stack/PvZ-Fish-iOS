@@ -174,6 +174,10 @@ public:
 	int32_t							mPrevMouseX;
 	int32_t							mPrevMouseY;
 	int32_t							mSunMoney;
+	// 大肥鱼 Mod 资源：鲸元（硬币）与大白饭储备
+	int32_t							mFishYuan;
+	int32_t							mFishRice;
+	int32_t							mFishYuanTotal;
 	int32_t							mNumWaves;
 	uint32_t						mMainCounter;
 	uint32_t						mEffectCounter;

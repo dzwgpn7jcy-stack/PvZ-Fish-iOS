@@ -11,6 +11,7 @@
 namespace Sexy { class Graphics; }
 
 class Plant;
+class Board;
 
 namespace FishMod
 {
@@ -32,6 +33,15 @@ void        DrawSeedIcon(Sexy::Graphics* g, SeedType theSeedType, float thePosX,
 
 // 白饭被种到鱼身上：给该鱼上 buff
 void        OnRicePlanted(Plant* theTargetPlant);
+
+// 资源：鲸元与大白饭
+void        AddYuan(Board* theBoard, int theAmount);
+bool        SpendYuan(Board* theBoard, int theAmount);
+void        AddRice(Board* theBoard, int theAmount);
+bool        TryUseRice(Board* theBoard);
+
+// 屏幕 HUD：鲸元 / 白饭
+void        DrawHUD(Board* theBoard, Sexy::Graphics* g);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

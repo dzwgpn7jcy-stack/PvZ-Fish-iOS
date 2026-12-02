@@ -5,6 +5,7 @@
 
 #include "Board.h"
 #include "Plant.h"
+#include "SeedBank.h"
 #include "Zombie.h"
 #include "../LawnApp.h"
 #include "../ConstEnums.h"
@@ -308,6 +309,16 @@ static Zombie* FindZombieAhead(Plant* thePlant, int32_t theMaxDistance)
 	return aBest;
 }
 
+// 大白饭强化期间伤害翻倍
+static int BuffedDamage(Plant* thePlant, int theBaseDamage)
+{
+	if (thePlant != nullptr && thePlant->mFishBuff > 0)
+	{
+		return theBaseDamage * 2;
+	}
+	return theBaseDamage;
+}
+
 static void UpdateBluefish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
@@ -331,7 +342,7 @@ static void UpdateBluefish(Plant* thePlant)
 		return;
 	}
 
-	aZombie->TakeDamage(100, 0);
+	aZombie->TakeDamage(BuffedDamage(thePlant, 100), 0);
 	thePlant->mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
 	SetState(thePlant, 1);
 }
@@ -367,7 +378,7 @@ static void UpdateGunfish(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(25, 0);
+	aZombie->TakeDamage(BuffedDamage(thePlant, 25), 0);
 	SetState(thePlant, 1);
 }
 
@@ -383,7 +394,7 @@ static void UpdateTokenfish(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(20, 0);
+	aZombie->TakeDamage(BuffedDamage(thePlant, 20), 0);
 	SetState(thePlant, 1);
 }
 
@@ -399,7 +410,7 @@ static void UpdateQtanfish(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(15, 0);
+	aZombie->TakeDamage(BuffedDamage(thePlant, 15), 0);
 }
 
 static void UpdateGptfish(Plant* thePlant)
@@ -409,8 +420,25 @@ static void UpdateGptfish(Plant* thePlant)
 	{
 		return;
 	}
-	// TODO: 产卡牌（下一轮接 Coin/SeedPacket）
 	SetState(thePlant, 1);
+	// GPT 画师：产一张蓝色大肥鱼卡（把种子栏里最靠前的槽换成可用的蓝色大肥鱼）
+	if (thePlant->mBoard != nullptr && thePlant->mBoard->mSeedBank != nullptr)
+	{
+		SeedBank* aBank = thePlant->mBoard->mSeedBank;
+		for (int i = 0; i < aBank->mNumPackets; i++)
+		{
+			SeedPacket& aPacket = aBank->mSeedPackets[i];
+			if (aPacket.mPacketType == SeedType::SEED_BLUEFISH && !aPacket.mRefreshing)
+			{
+				continue;
+			}
+			aPacket.mPacketType = SeedType::SEED_BLUEFISH;
+			aPacket.mRefreshing = false;
+			aPacket.mRefreshCounter = 0;
+			FishLog("[gpt-card] slot=%d", i);
+			break;
+		}
+	}
 }
 
 static void UpdateEatrice(Plant* thePlant)
@@ -420,12 +448,17 @@ static void UpdateEatrice(Plant* thePlant)
 	{
 		return;
 	}
+	// 电饭煲吃掉的饭变成鲸元
+	if (thePlant->mFishAux % 135 == 0 && thePlant->mBoard != nullptr)
+	{
+		AddYuan(thePlant->mBoard, 1);
+	}
 	Zombie* aZombie = FindZombieAhead(thePlant, 250);
 	if (aZombie == nullptr)
 	{
 		return;
 	}
-	aZombie->TakeDamage(10, 0);
+	aZombie->TakeDamage(BuffedDamage(thePlant, 10), 0);
 }
 
 static void UpdateUsersunflower(Plant* thePlant)
@@ -434,6 +467,12 @@ static void UpdateUsersunflower(Plant* thePlant)
 	if (thePlant->mFishAux % 400 == 0)
 	{
 		SetState(thePlant, thePlant->mFishState == 0 ? 1 : 0);
+	}
+	// 用户与向日葵：每 1500 帧给 25 阳光 + 1 鲸元
+	if (thePlant->mFishAux % 1500 == 0 && thePlant->mBoard != nullptr)
+	{
+		thePlant->mBoard->mSunMoney += 25;
+		AddYuan(thePlant->mBoard, 1);
 	}
 }
 
@@ -449,7 +488,7 @@ static void UpdateClaude(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(40, 0);
+	aZombie->TakeDamage(BuffedDamage(thePlant, 40), 0);
 }
 
 static void UpdateRicecooker(Plant* thePlant)
@@ -458,6 +497,15 @@ static void UpdateRicecooker(Plant* thePlant)
 	if (thePlant->mFishAux % 600 == 0)
 	{
 		SetState(thePlant, thePlant->mFishState == 0 ? 1 : 0);
+	}
+	// 电饭煲：每 900 帧产 1 碗大白饭（上限 5 碗）
+	if (thePlant->mFishAux % 900 == 0 && thePlant->mBoard != nullptr)
+	{
+		if (thePlant->mBoard->mFishRice < 5)
+		{
+			AddRice(thePlant->mBoard, 1);
+			FishLog("[rice] +1 total=%d", thePlant->mBoard->mFishRice);
+		}
 	}
 }
 
@@ -561,6 +609,11 @@ void Update(Plant* thePlant)
 	}
 
 	AdvanceAnimation(thePlant);
+
+	if (thePlant->mFishBuff > 0)
+	{
+		thePlant->mFishBuff--;
+	}
 
 	if ((thePlant->mFishTick % 60) == 0)
 	{
@@ -668,16 +721,76 @@ void DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePos
 	g->DrawImage(aImage, aDrawX, aDrawY, aWidth, aHeight);
 }
 
+void AddYuan(Board* theBoard, int theAmount)
+{
+	if (theBoard == nullptr || theAmount <= 0)
+	{
+		return;
+	}
+	theBoard->mFishYuan += theAmount;
+	theBoard->mFishYuanTotal += theAmount;
+}
+
+bool SpendYuan(Board* theBoard, int theAmount)
+{
+	if (theBoard == nullptr || theAmount <= 0 || theBoard->mFishYuan < theAmount)
+	{
+		return false;
+	}
+	theBoard->mFishYuan -= theAmount;
+	return true;
+}
+
+void AddRice(Board* theBoard, int theAmount)
+{
+	if (theBoard == nullptr || theAmount <= 0)
+	{
+		return;
+	}
+	theBoard->mFishRice += theAmount;
+}
+
+bool TryUseRice(Board* theBoard)
+{
+	if (theBoard == nullptr || theBoard->mFishRice <= 0)
+	{
+		return false;
+	}
+	theBoard->mFishRice--;
+	return true;
+}
+
 void OnRicePlanted(Plant* theTargetPlant)
 {
 	if (theTargetPlant == nullptr || !IsFishPlant(theTargetPlant->mSeedType))
 	{
 		return;
 	}
-	// 白饭 buff：暂存到 mFishAux2 作为剩余时间（后续各鱼按需消费）
-	theTargetPlant->mFishAux2 = 1200;
+	// 白饭 buff：强化 20 秒（1200 帧），期间该鱼伤害翻倍；白饭额外给 100 血上限
+	theTargetPlant->mFishBuff = 1200;
 	theTargetPlant->mPlantHealth += 100;
 	theTargetPlant->mPlantMaxHealth += 100;
+	if (theTargetPlant->mBoard != nullptr)
+	{
+		// 有储备大白饭就优先消耗储备，把种饭花的 25 阳光退回去
+		if (TryUseRice(theTargetPlant->mBoard))
+		{
+			theTargetPlant->mBoard->mSunMoney += 25;
+		}
+	}
+	FishLog("[rice-buff] seed=%d hp=%d", (int)theTargetPlant->mSeedType, theTargetPlant->mPlantHealth);
+}
+
+void DrawHUD(Board* theBoard, Graphics* g)
+{
+	if (theBoard == nullptr || g == nullptr || theBoard->mApp->mGameScene != GameScenes::SCENE_PLAYING)
+	{
+		return;
+	}
+
+	std::string aText = std::format("鲸元 {}   白饭 {}", theBoard->mFishYuan, theBoard->mFishRice);
+	PvzpDrawString(g, aText, 1250, 44, Sexy::FONT_HOUSEOFTERROR16, Color(255, 240, 200),
+		DrawStringJustification::DS_ALIGN_RIGHT);
 }
 
 }  // namespace FishMod
