@@ -2127,9 +2127,20 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 			SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH, SeedType::SEED_EATRICEFISH,
 			SeedType::SEED_USERSUNFLOWER, SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER,
 			SeedType::SEED_BLUEFISH };
-		// 1-1 只有第 2-4 行是草地，前两行是泥土，所以从 y=2 开始铺
-		const int32_t aGridX = 1 + (sAutoIndex % 4);
-		const int32_t aGridY = 2 + (sAutoIndex / 4);
+		// 1-1 原版只有第 2 行是草地（其余泥土），自动测试先把整块地铺成草地，才能一次种满 10 种
+		if (sAutoIndex == 0)
+		{
+			for (int32_t aX = 0; aX < MAX_GRID_SIZE_X; aX++)
+			{
+				for (int32_t aY = 0; aY < MAX_GRID_SIZE_Y; aY++)
+				{
+					theBoard->mGridSquareType[aX][aY] = GridSquareType::GRIDSQUARE_GRASS;
+				}
+			}
+			FishLog("[autotest] all squares forced to grass");
+		}
+		const int32_t aGridX = 1 + (sAutoIndex % 5);
+		const int32_t aGridY = 2 + (sAutoIndex / 5);
 		const SeedType aType = kAutoTypes[sAutoIndex];
 		const PlantingReason aReason = theBoard->CanPlantAt(aGridX, aGridY, aType);
 		if (aReason == PlantingReason::PLANTING_OK)
