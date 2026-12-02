@@ -8,7 +8,8 @@
 #include <string>
 #include "../ConstEnums.h"
 
-class Graphics;
+namespace Sexy { class Graphics; }
+
 class Plant;
 
 namespace FishMod
@@ -26,8 +27,8 @@ int         GetSubclass(SeedType theSeedType);
 
 void        PlantInit(Plant* thePlant);
 void        Update(Plant* thePlant);
-void        Draw(Plant* thePlant, Graphics* g);
-void        DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePosY);
+void        Draw(Plant* thePlant, Sexy::Graphics* g);
+void        DrawSeedIcon(Sexy::Graphics* g, SeedType theSeedType, float thePosX, float thePosY);
 
 // 白饭被种到鱼身上：给该鱼上 buff
 void        OnRicePlanted(Plant* theTargetPlant);
