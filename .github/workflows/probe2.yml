@@ -1,0 +1,16 @@
+name: probe2
+on:
+  workflow_dispatch:
+jobs:
+  tiny:
+    runs-on: macos-15
+    steps:
+    - run: "uname -m; sw_vers -productVersion"
+  tiny-env:
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      IOS_DEPLOY_TARGET: 16.4
+    steps:
+    - uses: actions/checkout@v4
+    - run: "echo env=$IOS_DEPLOY_TARGET; ls | head -5"
