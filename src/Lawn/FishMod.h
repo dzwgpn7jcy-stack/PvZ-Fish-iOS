@@ -1,6 +1,6 @@
 /*
- * 大肥鱼植物大战僵尸 - Mod 逻辑（重写实现）
- * 纯新增文件，不改第三方原有文件之外的行为。
+ * 大肥鱼·植物大战僵尸 Mod 逻辑（重写实现）
+ * 纯新增文件，不改第三方原文件之外的行为。
  */
 #ifndef PVZP_FISHMOD_H
 #define PVZP_FISHMOD_H
@@ -12,6 +12,7 @@ namespace Sexy { class Graphics; }
 
 class Plant;
 class Board;
+class LawnApp;
 
 namespace FishMod
 {
@@ -31,7 +32,7 @@ void        Update(Plant* thePlant);
 void        Draw(Plant* thePlant, Sexy::Graphics* g);
 void        DrawSeedIcon(Sexy::Graphics* g, SeedType theSeedType, float thePosX, float thePosY);
 
-// 白饭被种到鱼身上：给该鱼上 buff
+// 白饭被拖到鱼身上：给这条鱼上 buff
 void        OnRicePlanted(Plant* theTargetPlant);
 
 // 资源：鲸元与大白饭
@@ -40,13 +41,13 @@ bool        SpendYuan(Board* theBoard, int theAmount);
 void        AddRice(Board* theBoard, int theAmount);
 bool        TryUseRice(Board* theBoard);
 
-// 屏幕 HUD：鲸元 / 白饭 / 商店按钮 / Q弹曲名
+// 屏幕 HUD：鲸元 / 白饭 / 折叠菜单 / 商店面板 / Q弹曲名
 void        DrawHUD(Board* theBoard, Sexy::Graphics* g);
 
-// 鼠标：商店面板与 Q弹鱼点歌（返回 true 表示这次点击已被 Mod 吃掉）
+// 鼠标：菜单、商店面板、Q弹点歌、锤子、迷你游戏（返回 true 表示这次点击已被 Mod 吃掉）
 bool        MouseDown(Board* theBoard, int x, int y, int theClickCount);
 
-// 每帧一次的 Mod 级更新（背景音乐、存档等）
+// 每帧一次的 Mod 级更新（球、鲸币、Token、回血等）
 void        TickBoard(Board* theBoard);
 
 // 从存档读回鲸元总数（Board::InitLevel 调用）
@@ -55,11 +56,14 @@ void        LoadProfile(Board* theBoard);
 // 新关开始时清空场上 Token（Board::InitLevel 调用）
 void        ResetTokens();
 
-// 种子栏补充大肥鱼卡片（Board::Update 每帧调用，内部只生效一次）
+// 种子栏补入大肥鱼卡片（Board::Update 每帧调用，内部只生效一次）
 void        StockFishCards(Board* theBoard);
 
 // 花 50 鲸元再要一张鱼卡（HUD 的「鱼卡」按钮）
 bool        GiveFishCard(Board* theBoard);
+
+// 冒烟自测：设环境变量 PVZ_FISH_AUTOTEST=1 后自动进关并种满十种鱼（无显示器/CI 验证用）
+void        AutoTest(LawnApp* theApp, Board* theBoard);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

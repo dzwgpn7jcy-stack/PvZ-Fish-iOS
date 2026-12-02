@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdarg>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -2018,6 +2019,70 @@ void LoadProfile(Board* theBoard)
 	theBoard->mFishYuan = aGrant;
 	theBoard->mFishYuanTotal = aTotal;
 	FishLog("[profile] total=%d grant=%d", aTotal, aGrant);
+}
+
+// ------------------------------------------------------------------ 冒烟自测
+// 设 PVZ_FISH_AUTOTEST=1 启动，等标题加载完就直接开 1-1 并每隔 60 帧种下一种鱼，
+// 用来在没有显示器 / 桌面锁屏的情况下验证贴图、绘制、伤害链路不会崩。
+void AutoTest(LawnApp* theApp, Board* theBoard)
+{
+	static int32_t sAutoFrame = 0;
+	static int32_t sAutoTick = 0;
+	static int32_t sAutoIndex = 0;
+	static bool sAutoStarted = false;
+
+	if (theApp == nullptr || std::getenv("PVZ_FISH_AUTOTEST") == nullptr)
+	{
+		return;
+	}
+
+	if (!sAutoStarted)
+	{
+		sAutoFrame++;
+		if (sAutoFrame < 240 || theApp->mGameScene != GameScenes::SCENE_MENU || theApp->mBoard != nullptr)
+		{
+			return;
+		}
+		FishLog("[autotest] new game");
+		theApp->NewGame();
+		theApp->StartPlaying();
+		sAutoStarted = true;
+		FishLog("[autotest] scene=%d", static_cast<int>(theApp->mGameScene));
+		return;
+	}
+
+	if (theBoard == nullptr || sAutoIndex >= 10)
+	{
+		return;
+	}
+
+	sAutoTick++;
+	if (sAutoTick % 60 != 0)
+	{
+		return;
+	}
+
+	static constexpr SeedType kAutoTypes[10] = {
+		SeedType::SEED_BLUEFISH, SeedType::SEED_GUNFISH, SeedType::SEED_TOKENFISH,
+		SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH, SeedType::SEED_EATRICEFISH,
+		SeedType::SEED_USERSUNFLOWER, SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER,
+		SeedType::SEED_BLUEFISH };
+	const int32_t aGridX = 1 + (sAutoIndex % 5);
+	const int32_t aGridY = 1 + (sAutoIndex / 5);
+	const SeedType aType = kAutoTypes[sAutoIndex];
+	const PlantingReason aReason = theBoard->CanPlantAt(aGridX, aGridY, aType);
+	if (aReason == PlantingReason::PLANTING_OK)
+	{
+		Plant* aPlant = theBoard->AddPlant(aGridX, aGridY, aType, SeedType::SEED_NONE);
+		FishLog("[autotest] planted %d at %d,%d -> %p", static_cast<int>(aType), static_cast<int>(aGridX),
+			static_cast<int>(aGridY), static_cast<void*>(aPlant));
+	}
+	else
+	{
+		FishLog("[autotest] skip %d at %d,%d reason=%d", static_cast<int>(aType), static_cast<int>(aGridX),
+			static_cast<int>(aGridY), static_cast<int>(aReason));
+	}
+	sAutoIndex++;
 }
 
 }  // namespace FishMod

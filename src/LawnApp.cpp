@@ -1554,6 +1554,9 @@ void LawnApp::UpdatePlayTimeStats()
 
 void LawnApp::UpdateFrames()
 {
+	// 冒烟自测入口（只在 PVZ_FISH_AUTOTEST=1 时生效）
+	FishMod::AutoTest(this, mBoard);
+
 	if ((!mActive || mMinimized) && mBoard)
 	{
 		mBoard->ResetFPSStats();
