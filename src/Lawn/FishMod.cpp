@@ -2092,7 +2092,18 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 		theApp->NewGame();
 		theApp->StartPlaying();
 		sAutoStarted = true;
-		FishLog("[autotest] scene=%d", static_cast<int>(theApp->mGameScene));
+		// 跳过过场与教学：教学状态不清掉的话 UpdateZombieSpawning 会一直提前 return，僵尸永远不来
+		if (theApp->mBoard != nullptr && theApp->mBoard->mCutScene != nullptr)
+		{
+			theApp->mBoard->mCutScene->mSeedChoosing = false;
+			theApp->mBoard->mCutScene->CancelIntro();
+		}
+		if (theApp->mBoard != nullptr)
+		{
+			theApp->mBoard->mTutorialState = TutorialState::TUTORIAL_OFF;
+		}
+		FishLog("[autotest] scene=%d tutorial=%d", static_cast<int>(theApp->mGameScene),
+			theApp->mBoard != nullptr ? static_cast<int>(theApp->mBoard->mTutorialState) : -1);
 		return;
 	}
 
