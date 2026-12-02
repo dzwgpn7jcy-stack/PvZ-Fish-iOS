@@ -58,6 +58,9 @@ namespace
 // Q弹曲库与商店状态（实现见文件后半「Q弹大肥鱼曲库」一节）
 static bool		sQtanPlaying = false;
 static bool		sShopOpen = false;
+static bool		sHammerArmed = false;
+static constexpr int cHammerCost = 500;
+static SharedImageRef sSteelPot;
 static int32_t	Rate(int32_t theTicks);
 
 struct FrameSeq
@@ -900,6 +903,21 @@ void Draw(Plant* thePlant, Graphics* g)
 	float aPosX = 40.0f - aImage->mWidth * 0.5f;
 	float aPosY = 80.0f - aBottom;
 	g->DrawImageF(aImage, aPosX, aPosY);
+
+	// 戴钢盆的蓝色大肥鱼：头顶多一层钢盆
+	if (thePlant->mSeedType == SeedType::SEED_BLUEFISH && thePlant->mFishAux2 == 1)
+	{
+		if (sSteelPot == nullptr)
+		{
+			bool aIsNew = false;
+			sSteelPot = gSexyAppBase->GetSharedImage("images\\bluefish\\steelpot.png", "", &aIsNew);
+		}
+		Image* aPot = sSteelPot;
+		if (aPot != nullptr)
+		{
+			g->DrawImageF(aPot, aPosX + aImage->mWidth * 0.5f - aPot->mWidth * 0.5f, aPosY - 30.0f);
+		}
+	}
 }
 
 void DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePosY)
@@ -991,6 +1009,11 @@ static constexpr int cShopBtnY = 38;
 static constexpr int cShopBtnW = 80;
 static constexpr int cShopBtnH = 42;
 
+static constexpr int cHammerBtnX = 700;
+static constexpr int cHammerBtnY = 38;
+static constexpr int cHammerBtnW = 88;
+static constexpr int cHammerBtnH = 42;
+
 static constexpr int cPanelX = 250;
 static constexpr int cPanelY = 100;
 static constexpr int cPanelW = 300;
@@ -1025,6 +1048,14 @@ void DrawHUD(Board* theBoard, Graphics* g)
 	g->DrawRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
 	PvzpDrawString(g, "商店", cShopBtnX + cShopBtnW / 2, cShopBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
 		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
+	// 锤子按钮（点一下再点僵尸：花鲸元砸死僵尸）
+	g->SetColor(sHammerArmed ? Color(120, 30, 30, 220) : Color(12, 40, 62, 200));
+	g->FillRect(cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH);
+	g->SetColor(sHammerArmed ? Color(255, 170, 140, 240) : Color(140, 210, 255, 220));
+	g->DrawRect(cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH);
+	PvzpDrawString(g, std::format("锤子 {}", cHammerCost), cHammerBtnX + cHammerBtnW / 2, cHammerBtnY + 12,
+		Sexy::FONT_HOUSEOFTERROR16, Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
 
 	// Q弹曲名
 	QtanScan();
@@ -1083,6 +1114,27 @@ static bool BuyCooker(Board* theBoard)
 	return false;
 }
 
+static bool SmashZombie(Board* theBoard, int x, int y)
+{
+	for (Zombie* aZombie : theBoard->mZombies)
+	{
+		if (aZombie == nullptr || aZombie->mDead)
+		{
+			continue;
+		}
+		Rect aRect = aZombie->GetZombieRect();
+		if (x >= aRect.mX - 15 && x <= aRect.mX + aRect.mWidth + 15 &&
+			y >= aRect.mY - 60 && y <= aRect.mY + aRect.mHeight + 60)
+		{
+			aZombie->TakeDamage(1800, 0);
+			theBoard->mApp->PlayFoley(FoleyType::FOLEY_GRAVEBUSTERCHOMP);
+			FishLog("[hammer] smash at %d,%d", x, y);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 {
 	if (theBoard == nullptr)
@@ -1092,10 +1144,15 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 
 	if (theClickCount < 0)
 	{
-		// 右键：先关商店，否则给 Q弹鱼切歌
+		// 右键：先关商店，然后解除锤子，否则给 Q弹鱼切歌
 		if (sShopOpen)
 		{
 			sShopOpen = false;
+			return true;
+		}
+		if (sHammerArmed)
+		{
+			sHammerArmed = false;
 			return true;
 		}
 		for (Plant* aPlant : theBoard->mPlants)
@@ -1113,6 +1170,36 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 	{
 		sShopOpen = !sShopOpen;
 		theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+		return true;
+	}
+
+	if (InRect(x, y, cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH))
+	{
+		if (sHammerArmed)
+		{
+			sHammerArmed = false;
+		}
+		else if (theBoard->mFishYuan >= cHammerCost)
+		{
+			sHammerArmed = true;
+			theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+		}
+		return true;
+	}
+
+	// 锤子已举起：点僵尸砸死
+	if (sHammerArmed)
+	{
+		if (theBoard->mFishYuan < cHammerCost)
+		{
+			sHammerArmed = false;
+			return true;
+		}
+		if (SmashZombie(theBoard, x, y))
+		{
+			SpendYuan(theBoard, cHammerCost);
+			sHammerArmed = false;
+		}
 		return true;
 	}
 
