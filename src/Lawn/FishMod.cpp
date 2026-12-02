@@ -132,6 +132,7 @@ struct FrameSeq
 	int32_t			theCount;
 	int32_t			theTicksPerFrame;
 	bool			theLoop;
+	int32_t			theOffset = 0;  // 序列里第一帧的编号（claude 缺 0001-0005，从 0006 起）
 };
 
 struct ModSeedDesc
@@ -180,12 +181,12 @@ static const FrameSeq cEatriceSeqs[] = {
 };
 
 static const FrameSeq cUsersunflowerSeqs[] = {
-	{ "images/usersunflower", "idle_", 4, 194, 7, true },
+	{ "images/usersunflower", "idle_", 4, 97, 7, true },
 	{ "images/usersunflower", "wave_", 4, 194, 7, true },
 };
 
 static const FrameSeq cClaudeSeqs[] = {
-	{ "images/claude", "claude_", 4, 116, 7, true },
+	{ "images/claude", "claude_", 4, 115, 7, true, 6 },
 };
 
 static const FrameSeq cRicecookerSeqs[] = {
@@ -264,7 +265,8 @@ static Image* LoadFrame(SeedType theSeedType, int32_t theState, int32_t theFrame
 		{
 			for (int32_t i = 0; i < aCount && i < cMaxFrames; i++)
 			{
-				std::string aPath = std::format("{}/{}{:0{}}.png", aSeq->theDir, aSeq->thePrefix, i, aSeq->theDigits);
+				std::string aPath = std::format("{}/{}{:0{}}.png", aSeq->theDir, aSeq->thePrefix,
+					i + aSeq->theOffset, aSeq->theDigits);
 				if (gPakInterface == nullptr || gSexyAppBase == nullptr || !gPakInterface->Contains(aPath))
 				{
 					FishLog("[miss] %s", aPath.c_str());
@@ -305,7 +307,13 @@ static Image* CurrentFrame(Plant* thePlant)
 	{
 		aFrame = aCount - 1;
 	}
-	return LoadFrame(thePlant->mSeedType, aState, aFrame);
+	Image* aImage = LoadFrame(thePlant->mSeedType, aState, aFrame);
+	if (aImage == nullptr)
+	{
+		// 某一帧缺失时退回第一帧，不要留空画
+		aImage = LoadFrame(thePlant->mSeedType, aState, 0);
+	}
+	return aImage;
 }
 
 static void SetState(Plant* thePlant, int32_t theState)
@@ -399,6 +407,20 @@ static int BuffedDamage(Plant* thePlant, int theBaseDamage)
 	return aDamage;
 }
 
+static void HitZombie(Plant* thePlant, Zombie* theZombie, int theBaseDamage)
+{
+	if (theZombie == nullptr)
+	{
+		return;
+	}
+	const int aDamage = BuffedDamage(thePlant, theBaseDamage);
+	const int aBefore = theZombie->mBodyHealth + theZombie->mHelmHealth;
+	theZombie->TakeDamage(aDamage, 0);
+	const int aAfter = theZombie->mBodyHealth + theZombie->mHelmHealth;
+	FishLog("[hit] seed=%d dmg=%d hp %d->%d", static_cast<int>(thePlant != nullptr ? thePlant->mSeedType : SeedType::SEED_NONE),
+		aDamage, aBefore, aAfter);
+}
+
 static void UpdateBluefish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
@@ -422,7 +444,7 @@ static void UpdateBluefish(Plant* thePlant)
 		return;
 	}
 
-	aZombie->TakeDamage(BuffedDamage(thePlant, 100), 0);
+	HitZombie(thePlant, aZombie, 100);
 	thePlant->mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
 	SetState(thePlant, 1);
 }
@@ -458,7 +480,7 @@ static void UpdateGunfish(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(BuffedDamage(thePlant, 25), 0);
+	HitZombie(thePlant, aZombie, 25);
 	SetState(thePlant, 1);
 }
 
@@ -517,7 +539,7 @@ static void UpdateTokenfish(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(BuffedDamage(thePlant, 20), 0);
+	HitZombie(thePlant, aZombie, 20);
 	SetState(thePlant, 1);
 }
 
@@ -533,7 +555,7 @@ static void UpdateQtanfish(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(BuffedDamage(thePlant, 15), 0);
+	HitZombie(thePlant, aZombie, 15);
 }
 
 static void UpdateGptfish(Plant* thePlant)
@@ -582,7 +604,7 @@ static void UpdateEatrice(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(BuffedDamage(thePlant, 10), 0);
+	HitZombie(thePlant, aZombie, 10);
 }
 
 static void UpdateUsersunflower(Plant* thePlant)
@@ -612,7 +634,7 @@ static void UpdateClaude(Plant* thePlant)
 	{
 		return;
 	}
-	aZombie->TakeDamage(BuffedDamage(thePlant, 40), 0);
+	HitZombie(thePlant, aZombie, 40);
 }
 
 static void UpdateRicecooker(Plant* thePlant)
@@ -2057,38 +2079,129 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 		return;
 	}
 
-	if (theBoard == nullptr || sAutoIndex >= 10)
+	if (theBoard == nullptr)
 	{
 		return;
 	}
 
 	sAutoTick++;
-	if (sAutoTick % 60 != 0)
+
+	if (sAutoIndex < 10)
+	{
+		if (sAutoTick % 60 != 0)
+		{
+			return;
+		}
+
+		static constexpr SeedType kAutoTypes[10] = {
+			SeedType::SEED_BLUEFISH, SeedType::SEED_GUNFISH, SeedType::SEED_TOKENFISH,
+			SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH, SeedType::SEED_EATRICEFISH,
+			SeedType::SEED_USERSUNFLOWER, SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER,
+			SeedType::SEED_BLUEFISH };
+		const int32_t aGridX = 1 + (sAutoIndex % 5);
+		const int32_t aGridY = 1 + (sAutoIndex / 5);
+		const SeedType aType = kAutoTypes[sAutoIndex];
+		const PlantingReason aReason = theBoard->CanPlantAt(aGridX, aGridY, aType);
+		if (aReason == PlantingReason::PLANTING_OK)
+		{
+			Plant* aPlant = theBoard->AddPlant(aGridX, aGridY, aType, SeedType::SEED_NONE);
+			FishLog("[autotest] planted %d at %d,%d -> %p", static_cast<int>(aType), static_cast<int>(aGridX),
+				static_cast<int>(aGridY), static_cast<void*>(aPlant));
+		}
+		else
+		{
+			FishLog("[autotest] skip %d at %d,%d reason=%d", static_cast<int>(aType), static_cast<int>(aGridX),
+				static_cast<int>(aGridY), static_cast<int>(aReason));
+		}
+		sAutoIndex++;
+		return;
+	}
+
+	// 种完十种鱼之后，按阶段把其余链路都跑一遍
+	static int32_t sAutoPhase = 0;
+	if (sAutoTick % 150 != 0)
 	{
 		return;
 	}
 
-	static constexpr SeedType kAutoTypes[10] = {
-		SeedType::SEED_BLUEFISH, SeedType::SEED_GUNFISH, SeedType::SEED_TOKENFISH,
-		SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH, SeedType::SEED_EATRICEFISH,
-		SeedType::SEED_USERSUNFLOWER, SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER,
-		SeedType::SEED_BLUEFISH };
-	const int32_t aGridX = 1 + (sAutoIndex % 5);
-	const int32_t aGridY = 1 + (sAutoIndex / 5);
-	const SeedType aType = kAutoTypes[sAutoIndex];
-	const PlantingReason aReason = theBoard->CanPlantAt(aGridX, aGridY, aType);
-	if (aReason == PlantingReason::PLANTING_OK)
+	sAutoPhase++;
+	switch (sAutoPhase)
 	{
-		Plant* aPlant = theBoard->AddPlant(aGridX, aGridY, aType, SeedType::SEED_NONE);
-		FishLog("[autotest] planted %d at %d,%d -> %p", static_cast<int>(aType), static_cast<int>(aGridX),
-			static_cast<int>(aGridY), static_cast<void*>(aPlant));
-	}
-	else
+	case 1:
+		AddYuan(theBoard, 3000);
+		FishLog("[autotest] add yuan, now=%d", theBoard->mFishYuan);
+		break;
+
+	case 2:
+		FishLog("[autotest] buy cooker -> %d", BuyCooker(theBoard) ? 1 : 0);
+		break;
+
+	case 3:
+		AddRice(theBoard, 2);
+		FishLog("[autotest] rice=%d", theBoard->mFishRice);
+		break;
+
+	case 4:
 	{
-		FishLog("[autotest] skip %d at %d,%d reason=%d", static_cast<int>(aType), static_cast<int>(aGridX),
-			static_cast<int>(aGridY), static_cast<int>(aReason));
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && IsFishPlant(aPlant->mSeedType))
+			{
+				OnRicePlanted(aPlant);
+				FishLog("[autotest] rice fed to seed=%d buff=%d hp=%d", static_cast<int>(aPlant->mSeedType),
+					aPlant->mFishBuff, aPlant->mPlantHealth);
+				break;
+			}
+		}
+		break;
 	}
-	sAutoIndex++;
+
+	case 5:
+		FishLog("[autotest] qtan toggle=%d tracks", QtanToggle() ? 1 : 0);
+		break;
+
+	case 6:
+		FishLog("[autotest] qtan next=%d", QtanNext() ? 1 : 0);
+		break;
+
+	case 7:
+	{
+		Zombie* aZombie = nullptr;
+		for (Zombie* z : theBoard->mZombies)
+		{
+			if (z != nullptr && !z->mDead)
+			{
+				aZombie = z;
+				break;
+			}
+		}
+		if (aZombie != nullptr)
+		{
+			Rect aRect = aZombie->GetZombieRect();
+			FishLog("[autotest] hammer=%d", SmashZombie(theBoard, aRect.mX + aRect.mWidth / 2,
+				aRect.mY + aRect.mHeight / 2) ? 1 : 0);
+		}
+		else
+		{
+			FishLog("[autotest] hammer skipped (no zombie yet)");
+		}
+		break;
+	}
+
+	case 8:
+		StartKick(theBoard);
+		FireKick(theBoard);
+		FishLog("[autotest] kick balls=%d", static_cast<int>(sBalls.size()));
+		break;
+
+	case 9:
+		StartCoinGame(theBoard);
+		FishLog("[autotest] coin game started");
+		break;
+
+	default:
+		break;
+	}
 }
 
 }  // namespace FishMod
