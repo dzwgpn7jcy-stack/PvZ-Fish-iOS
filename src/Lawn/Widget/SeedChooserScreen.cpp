@@ -183,6 +183,10 @@ SeedChooserScreen::SeedChooserScreen()
 		for (int anIdx = 0; anIdx < mBoard->mSeedBank->mNumPackets; anIdx++)
 		{
 			SeedPacket* aSeedPacket = &mBoard->mSeedBank->mSeedPackets[anIdx];
+			if (aSeedPacket->mPacketType >= NUM_SEEDS_IN_CHOOSER)
+			{
+				continue;  // 大肥鱼等扩展种子不在选卡界面里
+			}
 			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedPacket->mPacketType];
 			aChosenSeed.mRefreshing = aSeedPacket->mRefreshing;
 			aChosenSeed.mRefreshCounter = aSeedPacket->mRefreshCounter;

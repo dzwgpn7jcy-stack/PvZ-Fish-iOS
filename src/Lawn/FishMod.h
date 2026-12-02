@@ -54,6 +54,12 @@ void        LoadProfile(Board* theBoard);
 
 // 新关开始时清空场上 Token（Board::InitLevel 调用）
 void        ResetTokens();
+
+// 种子栏补充大肥鱼卡片（Board::Update 每帧调用，内部只生效一次）
+void        StockFishCards(Board* theBoard);
+
+// 花 50 鲸元再要一张鱼卡（HUD 的「鱼卡」按钮）
+bool        GiveFishCard(Board* theBoard);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

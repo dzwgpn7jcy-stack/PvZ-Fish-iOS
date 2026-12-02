@@ -110,6 +110,17 @@ static std::string				sCoinResult;
 static int32_t					sCoinResultLife = 0;
 static constexpr int32_t		cCoinGameFrames = 1800;
 
+// 种子栏里的鱼卡：开局替换末尾几格，之后靠「鱼卡」按钮继续补
+static Board*					sStockedBoard = nullptr;
+static int32_t					sFishCardCycle = 0;
+static const SeedType cFishStartCards[] = {
+	SeedType::SEED_USERSUNFLOWER, SeedType::SEED_BLUEFISH, SeedType::SEED_GUNFISH, SeedType::SEED_EATRICEFISH };
+static const SeedType cFishExtraCards[] = {
+	SeedType::SEED_TOKENFISH, SeedType::SEED_QTANFISH, SeedType::SEED_GPTFISH,
+	SeedType::SEED_CLAUDE, SeedType::SEED_RICECOOKER, SeedType::SEED_RICE };
+static constexpr int32_t cFishStartCount = 4;
+static constexpr int32_t cFishExtraCount = 6;
+
 static int32_t	Rate(int32_t theTicks);
 
 struct FrameSeq
@@ -1101,6 +1112,45 @@ bool TryUseRice(Board* theBoard)
 	return true;
 }
 
+void StockFishCards(Board* theBoard)
+{
+	if (theBoard == nullptr || theBoard->mSeedBank == nullptr)
+	{
+		return;
+	}
+	if (sStockedBoard == theBoard || theBoard->HasConveyorBeltSeedBank())
+	{
+		return;
+	}
+	sStockedBoard = theBoard;
+	SeedBank* aBank = theBoard->mSeedBank.get();
+	const int32_t aCount = std::min<int32_t>(cFishStartCount, aBank->mNumPackets);
+	for (int32_t i = 0; i < aCount; i++)
+	{
+		SeedPacket& aPacket = aBank->mSeedPackets[aBank->mNumPackets - 1 - i];
+		aPacket.SetPacketType(cFishStartCards[cFishStartCount - 1 - i], SeedType::SEED_NONE);
+	}
+	FishLog("[stock] packets=%d replaced=%d", static_cast<int>(aBank->mNumPackets), static_cast<int>(aCount));
+}
+
+bool GiveFishCard(Board* theBoard)
+{
+	if (theBoard == nullptr || theBoard->mSeedBank == nullptr || theBoard->mSeedBank->mNumPackets <= 0)
+	{
+		return false;
+	}
+	if (!SpendYuan(theBoard, 50))
+	{
+		return false;
+	}
+	SeedBank* aBank = theBoard->mSeedBank.get();
+	SeedPacket& aPacket = aBank->mSeedPackets[aBank->mNumPackets - 1];
+	aPacket.SetPacketType(cFishExtraCards[sFishCardCycle % cFishExtraCount], SeedType::SEED_NONE);
+	sFishCardCycle++;
+	FishLog("[card] gave %d", static_cast<int>(aPacket.mPacketType));
+	return true;
+}
+
 void OnRicePlanted(Plant* theTargetPlant)
 {
 	if (theTargetPlant == nullptr || !IsFishPlant(theTargetPlant->mSeedType))
@@ -1132,6 +1182,11 @@ static constexpr int cCoinBtnX = 700;
 static constexpr int cCoinBtnY = 86;
 static constexpr int cCoinBtnW = 88;
 static constexpr int cCoinBtnH = 42;
+
+static constexpr int cFishBtnX = 596;
+static constexpr int cFishBtnY = 134;
+static constexpr int cFishBtnW = 80;
+static constexpr int cFishBtnH = 42;
 
 static constexpr int cKickBarW = 160;
 static constexpr int cKickBarH = 14;
@@ -1470,6 +1525,14 @@ static void DrawMinigames(Board* theBoard, Graphics* g)
 	PvzpDrawString(g, "赚币", cCoinBtnX + cCoinBtnW / 2, cCoinBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
 		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
 
+	// 花鲸元再要一张鱼卡
+	g->SetColor(Color(12, 40, 62, 200));
+	g->FillRect(cFishBtnX, cFishBtnY, cFishBtnW, cFishBtnH);
+	g->SetColor(Color(140, 210, 255, 220));
+	g->DrawRect(cFishBtnX, cFishBtnY, cFishBtnW, cFishBtnH);
+	PvzpDrawString(g, "鱼卡 50", cFishBtnX + cFishBtnW / 2, cFishBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
+		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
 	// 踢球力度条
 	if (sKickAiming)
 	{
@@ -1586,7 +1649,7 @@ void DrawHUD(Board* theBoard, Graphics* g)
 	QtanScan();
 	if (sQtanPlaying)
 	{
-		PvzpDrawString(g, std::format("♪ {}", QtanTrackName()), 528, 134, Sexy::FONT_HOUSEOFTERROR16,
+		PvzpDrawString(g, std::format("♪ {}", QtanTrackName()), 528, 182, Sexy::FONT_HOUSEOFTERROR16,
 			Color(180, 255, 200), DrawStringJustification::DS_ALIGN_LEFT);
 	}
 
@@ -1741,6 +1804,14 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		StartCoinGame(theBoard);
 		return true;
 	}
+	if (InRect(x, y, cFishBtnX, cFishBtnY, cFishBtnW, cFishBtnH))
+	{
+		if (GiveFishCard(theBoard))
+		{
+			theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
+		}
+		return true;
+	}
 	if (sKickAiming)
 	{
 		FireKick(theBoard);
@@ -1858,6 +1929,8 @@ void ResetTokens()
 	sCoinScore = 0;
 	sCoinResult.clear();
 	sCoinResultLife = 0;
+	sStockedBoard = nullptr;
+	sFishCardCycle = 0;
 }
 
 void LoadProfile(Board* theBoard)

@@ -5735,31 +5735,8 @@ void Board::Update()
 {
 	PvzpHesitationBracket aHesitation("Board::Update");
 
-	// 触屏版没有键盘调试键也能玩：关卡开打后把种子槽换成 Mod 种子（只在第一次生效）
-	if (!HasConveyorBeltSeedBank() && mSeedBank != nullptr && mSeedBank->mNumPackets > 0 &&
-		!FishMod::IsModSeed(mSeedBank->mSeedPackets[0].mPacketType))
-	{
-		static const SeedType aFishBankSeeds[] = {
-			SeedType::SEED_BLUEFISH,
-			SeedType::SEED_GUNFISH,
-			SeedType::SEED_TOKENFISH,
-			SeedType::SEED_QTANFISH,
-			SeedType::SEED_GPTFISH,
-			SeedType::SEED_EATRICEFISH,
-			SeedType::SEED_USERSUNFLOWER,
-			SeedType::SEED_CLAUDE,
-			SeedType::SEED_RICECOOKER,
-			SeedType::SEED_RICE,
-		};
-		for (int i = 0; i < 10 && i < mSeedBank->mNumPackets; i++)
-		{
-			SeedPacket& aPacket = mSeedBank->mSeedPackets[i];
-			aPacket.mPacketType = aFishBankSeeds[i];
-			aPacket.mRefreshing = false;
-			aPacket.mRefreshCounter = 0;
-			aPacket.mRefreshTime = 0;
-		}
-	}
+	// 触屏版没有键盘调试键也能玩：开局把大肥鱼卡片补进种子栏（每关一次）
+	FishMod::StockFishCards(this);
 
 	Widget::Update();
 	MarkDirty();
