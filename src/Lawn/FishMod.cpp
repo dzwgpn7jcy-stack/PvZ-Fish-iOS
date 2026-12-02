@@ -1995,7 +1995,7 @@ void TickBoard(Board* theBoard)
 	if (sStatTick % 600 == 0)
 	{
 		FishLog("[stat] main=%d zombies=%d plants=%d sun=%d yuan=%d rice=%d tokens=%d", theBoard->mMainCounter,
-			static_cast<int>(theBoard->mZombies.size()), static_cast<int>(theBoard->mPlants.size()),
+			static_cast<int>(theBoard->mZombies.mSize), static_cast<int>(theBoard->mPlants.mSize),
 			theBoard->mSunMoney, theBoard->mFishYuan, theBoard->mFishRice, static_cast<int>(sTokens.size()));
 	}
 
