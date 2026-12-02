@@ -1173,20 +1173,33 @@ void OnRicePlanted(Plant* theTargetPlant)
 }
 
 // ------------------------------------------------------------------ 迷你游戏
-static constexpr int cKickBtnX = 596;
-static constexpr int cKickBtnY = 86;
-static constexpr int cKickBtnW = 80;
-static constexpr int cKickBtnH = 42;
+// 右上角折叠菜单：平时只占一个小按钮，点开才展开竖直面板，避免挡住草地右侧的种植点击
+static constexpr int cMenuBtnX = 752;
+static constexpr int cMenuBtnY = 34;
+static constexpr int cMenuBtnW = 44;
+static constexpr int cMenuBtnH = 40;
 
-static constexpr int cCoinBtnX = 700;
-static constexpr int cCoinBtnY = 86;
-static constexpr int cCoinBtnW = 88;
-static constexpr int cCoinBtnH = 42;
+static constexpr int cMenuPanelX = 556;
+static constexpr int cMenuPanelY = 72;
+static constexpr int cMenuPanelW = 120;
+static constexpr int cMenuPanelH = 232;
 
-static constexpr int cFishBtnX = 596;
-static constexpr int cFishBtnY = 134;
-static constexpr int cFishBtnW = 80;
-static constexpr int cFishBtnH = 42;
+static constexpr int cKickBtnX = 560;
+static constexpr int cKickBtnY = 160;
+static constexpr int cKickBtnW = 112;
+static constexpr int cKickBtnH = 40;
+
+static constexpr int cCoinBtnX = 560;
+static constexpr int cCoinBtnY = 204;
+static constexpr int cCoinBtnW = 112;
+static constexpr int cCoinBtnH = 40;
+
+static constexpr int cFishBtnX = 560;
+static constexpr int cFishBtnY = 248;
+static constexpr int cFishBtnW = 112;
+static constexpr int cFishBtnH = 40;
+
+static bool sHudOpen = false;
 
 static constexpr int cKickBarW = 160;
 static constexpr int cKickBarH = 14;
@@ -1425,15 +1438,15 @@ static bool CollectCoin(Board* theBoard, int x, int y)
 }
 
 // 商店按钮与面板的版面（800x600 逻辑坐标）
-static constexpr int cShopBtnX = 596;
-static constexpr int cShopBtnY = 38;
-static constexpr int cShopBtnW = 80;
-static constexpr int cShopBtnH = 42;
+static constexpr int cShopBtnX = 560;
+static constexpr int cShopBtnY = 76;
+static constexpr int cShopBtnW = 112;
+static constexpr int cShopBtnH = 40;
 
-static constexpr int cHammerBtnX = 700;
-static constexpr int cHammerBtnY = 38;
-static constexpr int cHammerBtnW = 88;
-static constexpr int cHammerBtnH = 42;
+static constexpr int cHammerBtnX = 560;
+static constexpr int cHammerBtnY = 118;
+static constexpr int cHammerBtnW = 112;
+static constexpr int cHammerBtnH = 40;
 
 static constexpr int cPanelX = 250;
 static constexpr int cPanelY = 100;
@@ -1510,6 +1523,11 @@ static bool CollectToken(Board* theBoard, int x, int y)
 
 static void DrawMinigames(Board* theBoard, Graphics* g)
 {
+	if (!sHudOpen)
+	{
+		return;
+	}
+
 	// 两个迷你游戏的入口按钮
 	g->SetColor(sKickAiming ? Color(120, 90, 20, 220) : Color(12, 40, 62, 200));
 	g->FillRect(cKickBtnX, cKickBtnY, cKickBtnW, cKickBtnH);
@@ -1629,21 +1647,37 @@ void DrawHUD(Board* theBoard, Graphics* g)
 	// 场上 Token
 	DrawTokens(g);
 
-	// 商店按钮
-	g->SetColor(Color(12, 40, 62, 200));
-	g->FillRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
+	// 折叠菜单的入口按钮
+	g->SetColor(sHudOpen ? Color(120, 90, 20, 220) : Color(12, 40, 62, 200));
+	g->FillRect(cMenuBtnX, cMenuBtnY, cMenuBtnW, cMenuBtnH);
 	g->SetColor(Color(140, 210, 255, 220));
-	g->DrawRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
-	PvzpDrawString(g, "商店", cShopBtnX + cShopBtnW / 2, cShopBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
+	g->DrawRect(cMenuBtnX, cMenuBtnY, cMenuBtnW, cMenuBtnH);
+	PvzpDrawString(g, "菜单", cMenuBtnX + cMenuBtnW / 2, cMenuBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
 		Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
 
-	// 锤子按钮（点一下再点僵尸：花鲸元砸死僵尸）
-	g->SetColor(sHammerArmed ? Color(120, 30, 30, 220) : Color(12, 40, 62, 200));
-	g->FillRect(cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH);
-	g->SetColor(sHammerArmed ? Color(255, 170, 140, 240) : Color(140, 210, 255, 220));
-	g->DrawRect(cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH);
-	PvzpDrawString(g, std::format("锤子 {}", cHammerCost), cHammerBtnX + cHammerBtnW / 2, cHammerBtnY + 12,
-		Sexy::FONT_HOUSEOFTERROR16, Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+	if (sHudOpen)
+	{
+		g->SetColor(Color(10, 26, 40, 228));
+		g->FillRect(cMenuPanelX, cMenuPanelY, cMenuPanelW, cMenuPanelH);
+		g->SetColor(Color(140, 210, 255, 220));
+		g->DrawRect(cMenuPanelX, cMenuPanelY, cMenuPanelW, cMenuPanelH);
+
+		// 商店按钮
+		g->SetColor(Color(12, 40, 62, 200));
+		g->FillRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
+		g->SetColor(Color(140, 210, 255, 220));
+		g->DrawRect(cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH);
+		PvzpDrawString(g, "商店", cShopBtnX + cShopBtnW / 2, cShopBtnY + 12, Sexy::FONT_HOUSEOFTERROR16,
+			Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+
+		// 锤子按钮（点一下再点僵尸：花鲸元砸死僵尸）
+		g->SetColor(sHammerArmed ? Color(120, 30, 30, 220) : Color(12, 40, 62, 200));
+		g->FillRect(cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH);
+		g->SetColor(sHammerArmed ? Color(255, 170, 140, 240) : Color(140, 210, 255, 220));
+		g->DrawRect(cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH);
+		PvzpDrawString(g, std::format("锤子 {}", cHammerCost), cHammerBtnX + cHammerBtnW / 2, cHammerBtnY + 12,
+			Sexy::FONT_HOUSEOFTERROR16, Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
+	}
 
 	// Q弹曲名
 	QtanScan();
@@ -1734,10 +1768,15 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 
 	if (theClickCount < 0)
 	{
-		// 右键：先关商店，然后解除锤子，否则给 Q弹鱼切歌
+		// 右键：先关商店再收菜单，然后解除锤子，否则给 Q弹鱼切歌
 		if (sShopOpen)
 		{
 			sShopOpen = false;
+			return true;
+		}
+		if (sHudOpen)
+		{
+			sHudOpen = false;
 			return true;
 		}
 		if (sHammerArmed)
@@ -1756,24 +1795,68 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		return false;
 	}
 
-	if (InRect(x, y, cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH))
+	// 折叠菜单开关
+	if (InRect(x, y, cMenuBtnX, cMenuBtnY, cMenuBtnW, cMenuBtnH))
 	{
-		sShopOpen = !sShopOpen;
+		sHudOpen = !sHudOpen;
+		if (!sHudOpen)
+		{
+			sShopOpen = false;
+			sHammerArmed = false;
+		}
 		theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
 		return true;
 	}
 
-	if (InRect(x, y, cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH))
+	if (sHudOpen)
 	{
-		if (sHammerArmed)
+		if (InRect(x, y, cShopBtnX, cShopBtnY, cShopBtnW, cShopBtnH))
 		{
-			sHammerArmed = false;
-		}
-		else if (theBoard->mFishYuan >= cHammerCost)
-		{
-			sHammerArmed = true;
+			sShopOpen = !sShopOpen;
 			theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+			return true;
 		}
+
+		if (InRect(x, y, cHammerBtnX, cHammerBtnY, cHammerBtnW, cHammerBtnH))
+		{
+			if (sHammerArmed)
+			{
+				sHammerArmed = false;
+			}
+			else if (theBoard->mFishYuan >= cHammerCost)
+			{
+				sHammerArmed = true;
+				theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+			}
+			return true;
+		}
+
+		if (InRect(x, y, cKickBtnX, cKickBtnY, cKickBtnW, cKickBtnH))
+		{
+			StartKick(theBoard);
+			return true;
+		}
+		if (InRect(x, y, cCoinBtnX, cCoinBtnY, cCoinBtnW, cCoinBtnH))
+		{
+			StartCoinGame(theBoard);
+			return true;
+		}
+		if (InRect(x, y, cFishBtnX, cFishBtnY, cFishBtnW, cFishBtnH))
+		{
+			if (GiveFishCard(theBoard))
+			{
+				theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
+			}
+			return true;
+		}
+		if (InRect(x, y, cMenuPanelX, cMenuPanelY, cMenuPanelW, cMenuPanelH))
+		{
+			return true;
+		}
+
+		// 点面板外面就收起来，顺便吃掉这一下点击，避免误种
+		sHudOpen = false;
+		sShopOpen = false;
 		return true;
 	}
 
@@ -1793,25 +1876,7 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		return true;
 	}
 
-	// 迷你游戏：踢球与赚币
-	if (InRect(x, y, cKickBtnX, cKickBtnY, cKickBtnW, cKickBtnH))
-	{
-		StartKick(theBoard);
-		return true;
-	}
-	if (InRect(x, y, cCoinBtnX, cCoinBtnY, cCoinBtnW, cCoinBtnH))
-	{
-		StartCoinGame(theBoard);
-		return true;
-	}
-	if (InRect(x, y, cFishBtnX, cFishBtnY, cFishBtnW, cFishBtnH))
-	{
-		if (GiveFishCard(theBoard))
-		{
-			theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
-		}
-		return true;
-	}
+	// 迷你游戏：踢球瞄准中再点一下即踢出
 	if (sKickAiming)
 	{
 		FireKick(theBoard);
@@ -1931,6 +1996,9 @@ void ResetTokens()
 	sCoinResultLife = 0;
 	sStockedBoard = nullptr;
 	sFishCardCycle = 0;
+	sHudOpen = false;
+	sShopOpen = false;
+	sHammerArmed = false;
 }
 
 void LoadProfile(Board* theBoard)
