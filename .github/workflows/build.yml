@@ -29,6 +29,44 @@ jobs:
         cmake --build build
         ls -l build/pvz-portable
 
+  windows-standalone:
+    name: Windows x64 standalone exe
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+    - uses: actions/checkout@v4
+    - name: Cache vcpkg
+      uses: actions/cache@v4
+      with:
+        path: vcpkg-cache
+        key: vcpkg-win-x64-static-${{ hashFiles('vcpkg.json','vcpkg-configuration.json') }}
+        restore-keys: vcpkg-win-x64-static-
+    - name: Setup vcpkg
+      uses: lukka/run-vcpkg@v11
+      with:
+        vcpkgDirectory: ${{ github.workspace }}/vcpkg
+    - name: Configure
+      shell: pwsh
+      run: |
+        cmake -B build-win -S . -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release
+    - name: Build
+      shell: pwsh
+      run: |
+        cmake --build build-win --config Release --parallel
+        if (-not (Test-Path build-win/Release/pvz-portable.exe)) { throw "exe missing" }
+    - name: Package
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force dist-win | Out-Null
+        Copy-Item build-win/Release/pvz-portable.exe dist-win/
+        Compress-Archive -Path dist-win/pvz-portable.exe -DestinationPath dist-win/pvz-portable-windows-x64.zip
+        Get-ChildItem dist-win
+    - uses: actions/upload-artifact@v4
+      with:
+        name: pvz-portable-windows
+        path: dist-win/*.zip
+        if-no-files-found: error
+
   ios-unsigned-ipa:
     name: iOS arm64 unsigned IPA
     runs-on: macos-15
