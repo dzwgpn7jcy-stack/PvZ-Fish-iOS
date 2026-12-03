@@ -135,8 +135,6 @@ public:
 	int32_t                         mFlyingHealth;
 	int32_t                         mFlyingMaxHealth;
 	bool                            mDead;
-	// 大肥鱼 MOD：僵尸身上揣的 token，被 token 鱼近身榨取
-	int32_t                         mFishToken;
 	ZombieID                        mRelatedZombieID;
 	ZombieID                        mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS];
 	bool                            mPlayingSong;
@@ -144,8 +142,8 @@ public:
 	int32_t                         mParticleOffsetY;
 	AttachmentID                    mAttachmentID;
 	int32_t                         mSummonCounter;
-	// 大肥鱼 Mod：这只僵尸身上还剩多少 Token 可被 token来 榨取
-	int32_t                         mFishToken = 8;
+	// 大肥鱼 Mod：这只僵尸身上还剩多少 Token 可被 token来 榨取（-1 = 还没定额）
+	int32_t                         mFishToken = -1;
 	ReanimationID                   mBodyReanimID;
 	float                           mScaleZombie;
 	float                           mVelZ;

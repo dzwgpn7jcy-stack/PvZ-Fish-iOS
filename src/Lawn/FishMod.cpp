@@ -121,6 +121,7 @@ struct CoinDrop
 	float	mY;
 	float	mVY;
 	int32_t	mLife;
+	int32_t	mValue;
 };
 
 static std::vector<CoinDrop>	sCoins;
@@ -130,6 +131,7 @@ static int32_t					sCoinScore = 0;
 static std::string				sCoinResult;
 static int32_t					sCoinResultLife = 0;
 static constexpr int32_t		cCoinGameFrames = 1800;
+static constexpr int32_t		cCoinTarget = 3200;	// 原版「赚取鲸币」目标 3200 元
 
 // 种子栏里的鱼卡：开局替换末尾几格，之后靠「鱼卡」按钮继续补
 static Board*					sStockedBoard = nullptr;
@@ -1776,6 +1778,9 @@ static void SpawnCoin(Board* theBoard)
 	aCoin.mY = 70.0f;
 	aCoin.mVY = 0.6f + static_cast<float>(RandRangeInt(0, 80)) * 0.01f;
 	aCoin.mLife = 900;
+	// 面额：小币 10、大币 25、金币 50（金币少见）
+	const int32_t aRoll = RandRangeInt(0, 99);
+	aCoin.mValue = aRoll < 10 ? 50 : (aRoll < 40 ? 25 : 10);
 	sCoins.push_back(aCoin);
 }
 
@@ -1794,7 +1799,7 @@ static void UpdateCoins(Board* theBoard)
 		}
 		if (sCoinTime == 0)
 		{
-			sCoinResult = std::format("本轮赚到 {} 鲸币", sCoinScore);
+			sCoinResult = std::format("时间到，本轮赚到 {} 鲸币", sCoinScore);
 			sCoinResultLife = 240;
 			theBoard->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
 			FishLog("[coin] end score=%d", static_cast<int>(sCoinScore));
@@ -1832,10 +1837,19 @@ static bool CollectCoin(Board* theBoard, int x, int y)
 		const CoinDrop& aCoin = sCoins[i];
 		if (x >= aCoin.mX - aHalf && x <= aCoin.mX + aHalf && y >= aCoin.mY - aHalf && y <= aCoin.mY + aHalf)
 		{
-			AddYuan(theBoard, 2);
-			sCoinScore += 2;
+			const int32_t aValue = aCoin.mValue > 0 ? aCoin.mValue : 2;
+			AddYuan(theBoard, aValue);
+			sCoinScore += aValue;
 			theBoard->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
 			sCoins.erase(sCoins.begin() + static_cast<long>(i));
+			if (sCoinTime > 0 && sCoinScore >= cCoinTarget)
+			{
+				// 达成 3200 目标直接收工
+				sCoinTime = 1;
+				sCoinResult = std::format("达成目标！{} 鲸币", sCoinScore);
+				sCoinResultLife = 300;
+				FishLog("[coin] target reached score=%d", static_cast<int>(sCoinScore));
+			}
 			return true;
 		}
 	}
