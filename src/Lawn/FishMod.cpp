@@ -2312,7 +2312,7 @@ void DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeigh
 		theGraphics->SetColorizeImages(false);
 	}
 
-	// 游动的蓝色大肥鱼：沿画面下缘来回游，三只错开位置
+	// 游动的蓝色大肥鱼：在「点击开始」上方来回游，三只错开位置与大小
 	for (int32_t i = 0; i < 3; i++)
 	{
 		const int32_t aFrame = (sTitleTick / 6 + i * 16) % 49;
@@ -2321,13 +2321,15 @@ void DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeigh
 		{
 			continue;
 		}
-		const float aSpan = static_cast<float>(theWidth + 180);
-		const float aSpeed = 1.1f + 0.4f * static_cast<float>(i);
-		float aX = std::fmod(sTitleTick * aSpeed + i * 260.0f, aSpan) - 90.0f;
-		const float aY = static_cast<float>(theHeight - 120 + i * 26);
+		const int aW = 96 + i * 18;
+		const int aH = aFish->mHeight * aW / aFish->mWidth;
+		const float aSpan = static_cast<float>(theWidth + aW * 2);
+		const float aSpeed = 1.1f + 0.5f * static_cast<float>(i);
+		float aX = std::fmod(sTitleTick * aSpeed + i * 280.0f, aSpan) - aW;
+		const float aY = static_cast<float>(theHeight - 150 + i * 16);
 		theGraphics->SetColorizeImages(true);
-		theGraphics->SetColor(Color(255, 255, 255, 210));
-		theGraphics->DrawImageF(aFish, aX, aY);
+		theGraphics->SetColor(Color(255, 255, 255, 225));
+		theGraphics->DrawImage(aFish, static_cast<int>(aX), static_cast<int>(aY), aW, aH);
 		theGraphics->SetColorizeImages(false);
 	}
 
