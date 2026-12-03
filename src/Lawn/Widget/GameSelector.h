@@ -132,6 +132,8 @@ public:
 	void                        KeyDown(KeyCode theKey) override;
 	void                        KeyChar(char theChar) override;
 	void                        MouseDown(int x, int y, int theClickCount) override;
+	void                        MouseDrag(int x, int y) override;
+	void                        MouseUp(int x, int y) override;
 	void                        TrackButton(DialogButton* theButton, const char* theTrackName, float theOffsetX, float theOffsetY);
 	void                        SyncButtons();
 	void                        AddTrophySparkle();

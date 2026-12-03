@@ -672,13 +672,9 @@ void GameSelector::DrawOverlay(Graphics* g)
 		g->DrawImage(Sexy::IMAGE_WATERDROP, mZenGardenButton->mX + 123, mZenGardenButton->mY + 45);
 	}
 
-	Reanimation* aHandReanim = mApp->ReanimationTryToGet(mHandReanimID);
-	if (aHandReanim)
-	{
-		g->SetClipRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT - 40);
-		aHandReanim->Draw(g);
-		g->ClearClipRect();
-	}
+	g->SetClipRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT - 40);
+	FishMod::DrawFishHand(g);
+	g->ClearClipRect();
 	mApp->ReanimationGet(mLeafReanimID)->Draw(g);
 	for (int i = 0; i < 3; i++)
 		mApp->ReanimationGet(mFlowerReanimID[i])->Draw(g);
@@ -917,9 +913,7 @@ void GameSelector::Update()
 
 	for (int i = 0; i < 6; i++)
 		mApp->ReanimationGet(mCloudReanimID[i])->Update();
-	Reanimation* aHandReanim = mApp->ReanimationTryToGet(mHandReanimID);
-	if (aHandReanim)
-		aHandReanim->Update();
+	FishMod::UpdateFishHand();
 
 	TrackButton(mAdventureButton, mShowStartButton ? "SelectorScreen_StartAdventure_button" : "SelectorScreen_Adventure_button", 0.0f, 0.0f);
 	TrackButton(mMinigameButton, "SelectorScreen_Survival_button", 0.0f, 0.0f);
@@ -1094,6 +1088,12 @@ void GameSelector::KeyChar(char theChar)
 
 void GameSelector::MouseDown(int x, int y, [[maybe_unused]] int theClickCount)
 {
+	// 先给桌宠鱼一次抓取机会：抓住就别再把点击透给下面的按钮
+	if (FishMod::MenuFishMouseDown(x, y))
+	{
+		return;
+	}
+
 	for (int i = 0; i < 3; i++)
 	{
 		Reanimation* aFlowerReanim = mApp->ReanimationGet(mFlowerReanimID[i]);
@@ -1106,6 +1106,16 @@ void GameSelector::MouseDown(int x, int y, [[maybe_unused]] int theClickCount)
 
 	if (mApp->mCheatKeys && mStartingGame && mStartingGameCounter < 450)
 		mStartingGameCounter = 450;
+}
+
+void GameSelector::MouseDrag(int x, int y)
+{
+	FishMod::MenuFishMouseDrag(x, y);
+}
+
+void GameSelector::MouseUp([[maybe_unused]] int x, [[maybe_unused]] int y)
+{
+	FishMod::MenuFishMouseUp();
 }
 
 void GameSelector::ButtonMouseEnter(int theId)
@@ -1164,13 +1174,8 @@ void GameSelector::ClickedAdventure()
 	mZombatarButton->SetDisabled(true);
 	mAchievementsButton->SetDisabled(true);
 
-	Reanimation* aHandReanim = mApp->AddReanimation(-70.0f, 10.0f, 0, ReanimationType::REANIM_ZOMBIE_HAND);
-	aHandReanim->mLoopType = ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD;
-	mHandReanimID = mApp->ReanimationGetID(aHandReanim);
+	FishMod::StartFishHand();
 	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
-	for (int i = 0; i < aHandReanim->mDefinition->mTracks.count; i++)
-		if (Sexy::StrStartsWithIgnoreCase(aHandReanim->mDefinition->mTracks.tracks[i].mName, "rock"))
-			aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
 }
 
 bool GameSelector::ShouldDoZenTuturialBeforeAdventure()

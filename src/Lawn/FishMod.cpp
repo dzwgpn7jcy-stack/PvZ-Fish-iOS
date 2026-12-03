@@ -1278,12 +1278,6 @@ void Update(Plant* thePlant)
 		thePlant->mFishBuff--;
 	}
 
-	if ((thePlant->mFishTick % 60) == 0)
-	{
-		FishLog("[upd] seed=%d tick=%d state=%d frame=%d hp=%d", (int)thePlant->mSeedType,
-			thePlant->mFishTick, thePlant->mFishState, thePlant->mFishFrame, thePlant->mPlantHealth);
-	}
-
 	switch (thePlant->mSeedType)
 	{
 	case SeedType::SEED_BLUEFISH:
@@ -1403,6 +1397,44 @@ void Draw(Plant* thePlant, Graphics* g)
 	}
 }
 
+// 卡牌图标：各鱼帧的画布尺寸与透明留白差别很大，按「可见像素包围盒」缩放对齐，
+// 否则会一大一小、上下错位。数据来自 tools\fish_frame_bbox.py 实测的 alpha bbox。
+struct IconCrop
+{
+	SeedType mSeed;
+	int32_t  mCanvasW;
+	int32_t  mCanvasH;
+	int32_t  mBoxX;
+	int32_t  mBoxY;
+	int32_t  mBoxW;
+	int32_t  mBoxH;
+};
+
+static const IconCrop kIconCrops[] =
+{
+	{ SeedType::SEED_BLUEFISH,      89, 120,  0,  0,  89, 120 },
+	{ SeedType::SEED_GUNFISH,      134, 134, 17, 65, 109,  52 },
+	{ SeedType::SEED_TOKENFISH,    134, 134, 23, 10,  86, 111 },
+	{ SeedType::SEED_QTANFISH,     134, 134,  9,  1, 111, 132 },
+	{ SeedType::SEED_GPTFISH,      134, 134,  9,  4, 125, 130 },
+	{ SeedType::SEED_CLAUDE,       134, 134, 21, 12,  91, 113 },
+	{ SeedType::SEED_EATRICEFISH,   60,  56,  2,  3,  58,  53 },
+	{ SeedType::SEED_USERSUNFLOWER, 60,  41,  0,  0,  59,  41 },
+	{ SeedType::SEED_RICECOOKER,    96,  96,  0,  1,  96,  95 },
+};
+
+static const IconCrop* FindIconCrop(SeedType theSeedType)
+{
+	for (const IconCrop& aCrop : kIconCrops)
+	{
+		if (aCrop.mSeed == theSeedType)
+		{
+			return &aCrop;
+		}
+	}
+	return nullptr;
+}
+
 void DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePosY)
 {
 	if (g == nullptr || !IsModSeed(theSeedType))
@@ -1411,18 +1443,32 @@ void DrawSeedIcon(Graphics* g, SeedType theSeedType, float thePosX, float thePos
 	}
 
 	Image* aImage = LoadFrame(theSeedType, 0, 0);
-	FishLog("[icon] seed=%d pos=%.1f,%.1f img=%p", (int)theSeedType, thePosX, thePosY, (void*)aImage);
 	if (aImage == nullptr)
 	{
 		return;
 	}
 
-	float aScale = 62.0f / static_cast<float>(std::max(aImage->mWidth, aImage->mHeight));
-	int32_t aWidth = static_cast<int32_t>(aImage->mWidth * aScale);
-	int32_t aHeight = static_cast<int32_t>(aImage->mHeight * aScale);
-	int32_t aDrawX = static_cast<int32_t>(thePosX) + 35 - aWidth / 2;
-	int32_t aDrawY = static_cast<int32_t>(thePosY) + 70 - aHeight;
-	g->DrawImage(aImage, aDrawX, aDrawY, aWidth, aHeight);
+	const int32_t aCenterX = static_cast<int32_t>(thePosX) + 35;
+	const int32_t aCenterY = static_cast<int32_t>(thePosY) + 40;
+
+	const IconCrop* aCrop = FindIconCrop(theSeedType);
+	if (aCrop != nullptr && aCrop->mBoxW > 0 && aCrop->mBoxH > 0 && aImage->mWidth > 0 && aImage->mHeight > 0)
+	{
+		// 以可见像素为准缩放到 46，再把可见包围盒的中心对齐到卡槽中心
+		const float aScale = 46.0f / static_cast<float>(std::max(aCrop->mBoxW, aCrop->mBoxH));
+		const int32_t aDrawW = static_cast<int32_t>(aImage->mWidth * aScale + 0.5f);
+		const int32_t aDrawH = static_cast<int32_t>(aImage->mHeight * aScale + 0.5f);
+		const int32_t aBoxCenterX = static_cast<int32_t>((aCrop->mBoxX + aCrop->mBoxW / 2) * aScale);
+		const int32_t aBoxCenterY = static_cast<int32_t>((aCrop->mBoxY + aCrop->mBoxH / 2) * aScale);
+		g->DrawImage(aImage, aCenterX - aBoxCenterX, aCenterY - aBoxCenterY, aDrawW, aDrawH);
+		return;
+	}
+
+	// 兜底：没量过包围盒的图按画布缩放
+	const float aScale = 46.0f / static_cast<float>(std::max(aImage->mWidth, aImage->mHeight));
+	const int32_t aWidth = static_cast<int32_t>(aImage->mWidth * aScale + 0.5f);
+	const int32_t aHeight = static_cast<int32_t>(aImage->mHeight * aScale + 0.5f);
+	g->DrawImage(aImage, aCenterX - aWidth / 2, aCenterY - aHeight / 2, aWidth, aHeight);
 }
 
 void AddYuan(Board* theBoard, int theAmount)
@@ -2906,34 +2952,196 @@ bool BlockZombieBite(Plant* thePlant)
 	return thePlant->mFishBuff > 0;
 }
 
-// 主菜单装饰：原版墓地菜单上叠几只云里游的蓝色大肥鱼，别盖住按钮
+// 主菜单桌宠：三只漂浮的蓝色大肥鱼，按住就能拖到任意位置（像桌面宠物那样）
+struct PetFish
+{
+	float   mX;
+	float   mY;
+	float   mVX;
+	int32_t mBaseFrame;
+	bool    mDragged;
+};
+
+static PetFish sPetFish[3];
+static bool sPetInit = false;
+static int32_t sPetTick = 0;
+static int32_t sPetDragIndex = -1;
+static int32_t sPetDragOffX = 0;
+static int32_t sPetDragOffY = 0;
+static const int32_t kPetFishWidth[3] = { 88, 70, 104 };
+
+static void PetFishMeasure(int theIndex, int* theWidth, int* theHeight)
+{
+	int32_t aW = kPetFishWidth[theIndex];
+	int32_t aH = aW;
+	Image* aFish = LoadFrame(SeedType::SEED_BLUEFISH, 0, 0);
+	if (aFish != nullptr && aFish->mWidth > 0)
+	{
+		aH = aW * aFish->mHeight / aFish->mWidth;
+	}
+	*theWidth = aW;
+	*theHeight = aH;
+}
+
+static float PetFishBob(int theIndex)
+{
+	return std::sin((sPetTick + theIndex * 47) * 0.025f) * 10.0f;
+}
+
+static void PetFishInit(int theWidth, [[maybe_unused]] int theHeight)
+{
+	for (int32_t i = 0; i < 3; i++)
+	{
+		// 放在右上天空区域，别压住菜单按钮
+		sPetFish[i].mX = static_cast<float>(theWidth - 310 + i * 74);
+		sPetFish[i].mY = static_cast<float>(108 + i * 58);
+		sPetFish[i].mVX = (i % 2 == 0) ? 0.45f : -0.38f;
+		sPetFish[i].mBaseFrame = i * 13;
+		sPetFish[i].mDragged = false;
+	}
+	sPetInit = true;
+}
+
+void MenuFishReset()
+{
+	sPetInit = false;
+	sPetDragIndex = -1;
+}
+
+bool MenuFishMouseDown(int x, int y)
+{
+	if (!sPetInit)
+	{
+		return false;
+	}
+	for (int32_t i = 2; i >= 0; i--)
+	{
+		PetFish& aFish = sPetFish[i];
+		int aW = 0;
+		int aH = 0;
+		PetFishMeasure(i, &aW, &aH);
+		const float aLeft = aFish.mX;
+		const float aTop = aFish.mY + PetFishBob(i);
+		if (x >= aLeft - 8.0f && x <= aLeft + aW + 8.0f && y >= aTop - 8.0f && y <= aTop + aH + 8.0f)
+		{
+			aFish.mDragged = true;
+			sPetDragIndex = i;
+			sPetDragOffX = x - static_cast<int32_t>(aLeft);
+			sPetDragOffY = y - static_cast<int32_t>(aTop);
+			return true;
+		}
+	}
+	return false;
+}
+
+void MenuFishMouseDrag(int x, int y)
+{
+	if (!sPetInit || sPetDragIndex < 0 || sPetDragIndex > 2)
+	{
+		return;
+	}
+	PetFish& aFish = sPetFish[sPetDragIndex];
+	aFish.mX = static_cast<float>(x - sPetDragOffX);
+	aFish.mY = static_cast<float>(y - sPetDragOffY) - PetFishBob(sPetDragIndex);
+}
+
+void MenuFishMouseUp()
+{
+	if (!sPetInit || sPetDragIndex < 0 || sPetDragIndex > 2)
+	{
+		sPetDragIndex = -1;
+		return;
+	}
+	sPetFish[sPetDragIndex].mDragged = false;
+	sPetDragIndex = -1;
+}
+
+// 主菜单装饰：在墓地背景上叠几只云里游的蓝色大肥鱼（可拖拽）
 void DrawMenuDecoration(Sexy::Graphics* theGraphics, int theWidth, int theHeight)
 {
 	if (theGraphics == nullptr)
 	{
 		return;
 	}
-	static int32_t sMenuTick = 0;
-	sMenuTick++;
+	if (!sPetInit)
+	{
+		PetFishInit(theWidth, theHeight);
+	}
+	sPetTick++;
 	for (int32_t i = 0; i < 3; i++)
 	{
-		const int32_t aFrame = (sMenuTick / 7 + i * 19) % 49;
-		Image* aFish = LoadFrame(SeedType::SEED_BLUEFISH, 0, aFrame);
-		if (aFish == nullptr)
+		PetFish& aFish = sPetFish[i];
+		int aW = 0;
+		int aH = 0;
+		PetFishMeasure(i, &aW, &aH);
+		if (!aFish.mDragged)
+		{
+			aFish.mX += aFish.mVX;
+			if (aFish.mX > static_cast<float>(theWidth))
+			{
+				aFish.mX = -static_cast<float>(aW);
+			}
+			else if (aFish.mX < -static_cast<float>(aW))
+			{
+				aFish.mX = static_cast<float>(theWidth);
+			}
+		}
+		const int32_t aFrame = (sPetTick / 6 + aFish.mBaseFrame) % 49;
+		Image* aImage = LoadFrame(SeedType::SEED_BLUEFISH, 0, aFrame);
+		if (aImage == nullptr)
 		{
 			continue;
 		}
-		const int aW = 74 + i * 16;
-		const int aH = aFish->mHeight * aW / aFish->mWidth;
-		const float aSpan = static_cast<float>(theWidth + aW * 2);
-		const float aSpeed = 0.9f + 0.4f * static_cast<float>(i);
-		const float aX = std::fmod(sMenuTick * aSpeed + i * 320.0f, aSpan) - aW;
-		const float aY = static_cast<float>(theHeight - 132 - i * 30);
 		theGraphics->SetColorizeImages(true);
-		theGraphics->SetColor(Color(255, 255, 255, 175));
-		theGraphics->DrawImage(aFish, static_cast<int>(aX), static_cast<int>(aY), aW, aH);
+		theGraphics->SetColor(aFish.mDragged ? Color(255, 255, 255, 235) : Color(255, 255, 255, 185));
+		theGraphics->DrawImage(aImage, static_cast<int>(aFish.mX), static_cast<int>(aFish.mY + PetFishBob(i)), aW, aH);
 		theGraphics->SetColorizeImages(false);
 	}
+}
+
+// 选关动画：从土里伸出的大肥鱼手（原版这里伸的是僵尸手）
+static bool sHandActive = false;
+static int32_t sHandTick = 0;
+static SharedImageRef sHandImage;
+
+void StartFishHand()
+{
+	sHandActive = true;
+	sHandTick = 0;
+}
+
+void UpdateFishHand()
+{
+	if (sHandActive)
+	{
+		sHandTick++;
+	}
+}
+
+void DrawFishHand(Sexy::Graphics* theGraphics)
+{
+	if (theGraphics == nullptr || !sHandActive)
+	{
+		return;
+	}
+	Image* aHand = sHandImage;
+	if (aHand == nullptr)
+	{
+		sHandImage = gSexyAppBase->GetSharedImage("images/pvzp/fish_hand.png", "", nullptr);
+		aHand = sHandImage;
+		if (aHand == nullptr)
+		{
+			sHandActive = false;
+			return;
+		}
+	}
+	const float aT = std::min(1.0f, static_cast<float>(sHandTick) / 42.0f);
+	const float aEase = 1.0f - (1.0f - aT) * (1.0f - aT);
+	const int32_t aW = 236;
+	const int32_t aH = aHand->mHeight * aW / aHand->mWidth;
+	const int32_t aY = static_cast<int32_t>((1.0f - aEase) * 320.0f) - 60;
+	const int32_t aX = -34 + static_cast<int32_t>(std::sin(sHandTick * 0.07f) * 5.0f);
+	theGraphics->DrawImage(aHand, aX, aY, aW, aH);
 }
 
 }  // namespace FishMod

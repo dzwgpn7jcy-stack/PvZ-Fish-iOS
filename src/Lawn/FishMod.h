@@ -74,8 +74,17 @@ void        DrawTitleBackground(Sexy::Graphics* theGraphics, int theWidth, int t
 // 封面：在背景之上叠「大肥鱼版」logo、游动的蓝色大肥鱼与署名
 void        DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeight);
 
-// 主菜单：在墓地背景上叠一层大肥鱼装饰（云里游的蓝色大肥鱼）
+// 主菜单：在墓地背景上叠一层大肥鱼桌宠（漂浮、可拖拽）
 void        DrawMenuDecoration(Sexy::Graphics* theGraphics, int theWidth, int theHeight);
+bool        MenuFishMouseDown(int x, int y);
+void        MenuFishMouseDrag(int x, int y);
+void        MenuFishMouseUp();
+void        MenuFishReset();
+
+// 选关动画：原版从土里伸出的是僵尸手，这里换成大肥鱼的手
+void        StartFishHand();
+void        UpdateFishHand();
+void        DrawFishHand(Sexy::Graphics* theGraphics);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H
