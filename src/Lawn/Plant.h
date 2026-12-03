@@ -219,7 +219,10 @@ public:
 	int32_t                 mFishFrame;
 	int32_t                 mFishAux;
 	int32_t                 mFishAux2;
-	int32_t                 mFishBuff;   // 大白饭强化剩余帧数
+	int32_t                 mFishBuff;   // 大白饭强化剩余帧数 / 蓝色大肥鱼「三个盆」待发
+	int32_t                 mFishToken;  // 干饭鱼的 Token 储备（上限 300）
+	int32_t                 mFishTimer;  // 通用计时器：GPT 产卡间隔 / 打枪鱼昏睡与警惕
+	int32_t                 mFishPhase;  // 通用阶段：Claude 压榨进度 / 打枪鱼警惕剩余帧
 
 public:
 	Plant();

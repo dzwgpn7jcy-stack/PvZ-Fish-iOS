@@ -35,6 +35,9 @@ void        DrawSeedIcon(Sexy::Graphics* g, SeedType theSeedType, float thePosX,
 // 白饭被拖到鱼身上：给这条鱼上 buff
 void        OnRicePlanted(Plant* theTargetPlant);
 
+// 僵尸啃食前的拦截：吃了大白饭的 token 鱼短时间无敌，返回 true 表示这一口咬不动
+bool        BlockZombieBite(Plant* thePlant);
+
 // 资源：鲸元与大白饭
 void        AddYuan(Board* theBoard, int theAmount);
 bool        SpendYuan(Board* theBoard, int theAmount);
@@ -70,6 +73,9 @@ void        DrawTitleBackground(Sexy::Graphics* theGraphics, int theWidth, int t
 
 // 封面：在背景之上叠「大肥鱼版」logo、游动的蓝色大肥鱼与署名
 void        DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeight);
+
+// 主菜单：在墓地背景上叠一层大肥鱼装饰（云里游的蓝色大肥鱼）
+void        DrawMenuDecoration(Sexy::Graphics* theGraphics, int theWidth, int theHeight);
 }  // namespace FishMod
 
 #endif  // PVZP_FISHMOD_H

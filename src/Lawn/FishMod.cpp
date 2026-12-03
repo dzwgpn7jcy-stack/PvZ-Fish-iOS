@@ -59,12 +59,29 @@ namespace
 {
 
 // Q弹曲库与商店状态（实现见文件后半「Q弹大肥鱼曲库」一节）
-static bool		sQtanPlaying = false;
+static Plant*	sQtanSinger = nullptr;		// 正在唱歌的 Q弹大肥鱼（场上只能有一只）
+static int32_t	sQtanFull = 0;				// 吃大白饭后全屏 Q弹的剩余帧数
 static bool		sShopOpen = false;
 static bool		sHammerArmed = false;
+static int32_t	sHammerCooldown = 0;		// 挥锤后的冷却帧数
 static constexpr int cHammerCost = 500;
+static constexpr int cHammerCooldown = 240;
 static SharedImageRef sSteelPot;
 static SharedImageRef sGunImage;
+
+// 打枪鱼的子弹：飞过去打伤害，顺便把僵尸往后推一小段
+struct FishBullet
+{
+	float	mX;
+	float	mY;
+	float	mVX;
+	int32_t	mDamage;
+	int32_t	mRow;
+	int32_t	mLife;
+};
+
+static std::vector<FishBullet>	sBullets;
+static SharedImageRef			sBulletImage;
 
 // 场上 Token：token来 产出来，点一下收进鲸元，干饭鱼会自动吸
 struct TokenItem
@@ -72,6 +89,7 @@ struct TokenItem
 	float	mX;
 	float	mY;
 	int32_t	mLife;
+	int32_t	mValue;		// 本体 token 值钱（2），防具便宜（1）
 };
 
 static std::vector<TokenItem> sTokens;
@@ -124,7 +142,7 @@ static const SeedType cFishExtraCards[] = {
 static constexpr int32_t cFishStartCount = 4;
 static constexpr int32_t cFishExtraCount = 6;
 
-static int32_t	Rate(int32_t theTicks);
+static int32_t	RateFor(Plant* thePlant, int32_t theTicks);
 
 struct FrameSeq
 {
@@ -394,17 +412,45 @@ static Zombie* FindZombieAhead(Plant* thePlant, int32_t theMaxDistance)
 	return aBest;
 }
 
-// 大白饭强化期间伤害翻倍；Q弹唱歌时全场伤害 x1.5
+// Q弹：正在唱歌的那只鱼，给「本列和左右两列」的植物加攻速与攻击力；
+// 吃过白饭的 Q弹鱼会把增益扩大到全场 15 秒（900 帧）。
+static bool IsQtanBuffed(Plant* thePlant)
+{
+	if (thePlant == nullptr || thePlant->mBoard == nullptr || thePlant->mPlantHealth <= 0)
+	{
+		return false;
+	}
+	if (sQtanFull > 0)
+	{
+		return true;
+	}
+	if (sQtanSinger == nullptr || sQtanSinger->mBoard != thePlant->mBoard)
+	{
+		return false;
+	}
+	if (sQtanSinger->mPlantHealth <= 0)
+	{
+		return false;
+	}
+	return std::abs(sQtanSinger->mPlantCol - thePlant->mPlantCol) <= 1;
+}
+
+// 被 Q弹激励时攻速提升（间隔缩短到 2/3，最少 1 帧）
+static int32_t RateFor(Plant* thePlant, int32_t theTicks)
+{
+	if (IsQtanBuffed(thePlant))
+	{
+		return std::max<int32_t>(1, theTicks * 2 / 3);
+	}
+	return theTicks;
+}
+
 static int BuffedDamage(Plant* thePlant, int theBaseDamage)
 {
 	int aDamage = theBaseDamage;
-	if (sQtanPlaying)
+	if (IsQtanBuffed(thePlant))
 	{
 		aDamage = (aDamage * 3) / 2;
-	}
-	if (thePlant != nullptr && thePlant->mFishBuff > 0)
-	{
-		aDamage *= 2;
 	}
 	return aDamage;
 }
@@ -435,7 +481,7 @@ static void UpdateBluefish(Plant* thePlant)
 		return;
 	}
 
-	if (thePlant->mFishAux % Rate(90) != 0)
+	if (thePlant->mFishAux % RateFor(thePlant, 90) != 0)
 	{
 		return;
 	}
@@ -446,33 +492,162 @@ static void UpdateBluefish(Plant* thePlant)
 		return;
 	}
 
-	HitZombie(thePlant, aZombie, 100);
-	thePlant->mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
+	// 吃过大白饭：这一下炸出三个盆，同时砸本行最近的三只僵尸
+	if (thePlant->mFishBuff > 0)
+	{
+		thePlant->mFishBuff = 0;
+		int aHit = 0;
+		Board* aBoard = thePlant->mBoard;
+		for (Zombie* aTarget : aBoard->mZombies)
+		{
+			if (aTarget == nullptr || aTarget->mDead || aTarget->mRow != thePlant->mRow)
+			{
+				continue;
+			}
+			const float aDistance = aTarget->mX - thePlant->mX;
+			if (aDistance < -20.0f || aDistance > 700.0f)
+			{
+				continue;
+			}
+			HitZombie(thePlant, aTarget, 100);
+			thePlant->mApp->AddPvzpParticle(aTarget->mX + 20.0f, aTarget->mY + 40.0f,
+				static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
+			if (++aHit >= 3)
+			{
+				break;
+			}
+		}
+		FishLog("[bluefish] 3 pots hit=%d", aHit);
+	}
+	else
+	{
+		HitZombie(thePlant, aZombie, 100);
+		thePlant->mApp->AddPvzpParticle(thePlant->mX + 40, thePlant->mY + 40, static_cast<int32_t>(RenderLayer::RENDER_LAYER_TOP), ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE);
+	}
 	SetState(thePlant, 1);
+}
+
+static void FireGunBullet(Plant* thePlant)
+{
+	FishBullet aBullet;
+	aBullet.mX = static_cast<float>(thePlant->mX) + 56.0f;
+	aBullet.mY = static_cast<float>(thePlant->mY) + 34.0f;
+	aBullet.mVX = 6.0f;
+	aBullet.mDamage = 25;
+	aBullet.mRow = thePlant->mRow;
+	aBullet.mLife = 600;
+	sBullets.push_back(aBullet);
+	if (thePlant->mApp != nullptr)
+	{
+		thePlant->mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+	}
+	FishLog("[gunfish] fire row=%d bullets=%d", thePlant->mRow, static_cast<int>(sBullets.size()));
+}
+
+static void UpdateBullets(Board* theBoard)
+{
+	if (theBoard == nullptr)
+	{
+		return;
+	}
+	for (size_t i = 0; i < sBullets.size();)
+	{
+		FishBullet& aBullet = sBullets[i];
+		aBullet.mX += aBullet.mVX;
+		--aBullet.mLife;
+		bool aRemove = aBullet.mLife <= 0 || aBullet.mX > 820.0f;
+		if (!aRemove)
+		{
+			for (Zombie* aZombie : theBoard->mZombies)
+			{
+				if (aZombie == nullptr || aZombie->mDead || aZombie->mRow != aBullet.mRow)
+				{
+					continue;
+				}
+				Rect aRect = aZombie->GetZombieRect();
+				if (aBullet.mX >= static_cast<float>(aRect.mX) &&
+					aBullet.mX <= static_cast<float>(aRect.mX + aRect.mWidth))
+				{
+					const int aBefore = aZombie->mBodyHealth + aZombie->mHelmHealth;
+					aZombie->TakeDamage(aBullet.mDamage, 0);
+					// 子弹会击退僵尸一小段距离
+					aZombie->mX += 14;
+					FishLog("[gunfish] hit dmg=%d hp %d->%d", aBullet.mDamage, aBefore,
+						aZombie->mBodyHealth + aZombie->mHelmHealth);
+					aRemove = true;
+					break;
+				}
+			}
+		}
+		if (aRemove)
+		{
+			sBullets.erase(sBullets.begin() + static_cast<long>(i));
+			continue;
+		}
+		i++;
+	}
 }
 
 static void UpdateGunfish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	thePlant->mFishAux2++;
 
-	// 低血糖昏睡
-	if (thePlant->mFishState == 0 && thePlant->mFishAux2 > 900 && thePlant->mFishAux % 200 == 0)
-	{
-		SetState(thePlant, 3);
-		thePlant->mFishAux2 = 0;
-		return;
-	}
+	// 低血糖昏睡：慢慢回血，可能被炸盆的钢盆砸醒，锤子也能缩短睡眠
 	if (thePlant->mFishState == 3)
 	{
-		if (thePlant->mFishAux % 600 == 0)
+		if (thePlant->mFishAux % 30 == 0 && thePlant->mPlantHealth < thePlant->mPlantMaxHealth)
+		{
+			thePlant->mPlantHealth = std::min(thePlant->mPlantMaxHealth, thePlant->mPlantHealth + 2);
+		}
+		if (thePlant->mFishTimer > 0)
+		{
+			thePlant->mFishTimer--;
+			if (thePlant->mFishTimer % 240 == 0 && RandRangeInt(0, 3) == 0)
+			{
+				// 被钢盆砸醒：一段时间不睡 + 攻速提升
+				thePlant->mFishPhase = 900;
+				thePlant->mFishTimer = 0;
+				SetState(thePlant, 0);
+				FishLog("[gunfish] woken by pot alert=%d", thePlant->mFishPhase);
+				return;
+			}
+		}
+		if (thePlant->mFishTimer <= 0)
 		{
 			SetState(thePlant, 0);
 		}
 		return;
 	}
 
-	if (thePlant->mFishAux % Rate(60) != 0)
+	if (thePlant->mFishPhase > 0)
+	{
+		thePlant->mFishPhase--;
+	}
+
+	if (thePlant->mFishBuff > 0)
+	{
+		// 吃过大白饭：30 秒内低血糖不会犯困
+		thePlant->mFishBuff--;
+		thePlant->mFishTimer = 0;
+	}
+	else if (thePlant->mFishPhase <= 0)
+	{
+		thePlant->mFishTimer++;
+		if (thePlant->mFishTimer > 900 && (thePlant->mFishAux % 200) == 0)
+		{
+			thePlant->mFishTimer = 600;
+			SetState(thePlant, 3);
+			FishLog("[gunfish] sleep");
+			return;
+		}
+	}
+
+	int32_t aInterval = 90;
+	if (thePlant->mFishBuff > 0 || thePlant->mFishPhase > 0)
+	{
+		aInterval = 60;
+	}
+	if (thePlant->mFishAux % RateFor(thePlant, aInterval) != 0)
 	{
 		return;
 	}
@@ -482,43 +657,43 @@ static void UpdateGunfish(Plant* thePlant)
 	{
 		return;
 	}
-	HitZombie(thePlant, aZombie, 25);
+	FireGunBullet(thePlant);
 	SetState(thePlant, 1);
 }
 
-static void SpawnToken(Plant* thePlant)
+static void SpawnTokenAt(float theX, float theY, int32_t theValue)
 {
-	if (thePlant == nullptr || thePlant->mBoard == nullptr || sTokens.size() >= cMaxTokens)
+	if (sTokens.size() >= cMaxTokens)
 	{
 		return;
 	}
 	TokenItem aItem;
-	aItem.mX = static_cast<float>(thePlant->mX) + 20.0f;
-	aItem.mY = static_cast<float>(thePlant->mY) + 40.0f;
+	aItem.mX = theX;
+	aItem.mY = theY;
 	aItem.mLife = cTokenLife;
+	aItem.mValue = theValue;
 	sTokens.push_back(aItem);
-	FishLog("[token] spawn at %d,%d", thePlant->mX, thePlant->mY);
+	FishLog("[token] spawn at %d,%d value=%d", static_cast<int>(theX), static_cast<int>(theY), theValue);
 }
 
-static void UpdateTokens(Plant* thePlant)
+// 干饭鱼：吸走周围 3*3 格范围内的 Token，存进自己的储备（上限 300）
+static void AbsorbTokens(Plant* thePlant)
 {
-	if (thePlant == nullptr || thePlant->mBoard == nullptr || sTokens.empty())
+	if (thePlant == nullptr || sTokens.empty())
 	{
 		return;
 	}
-
-	// 干饭鱼：吸走 220 像素内的 Token，每个 +2 鲸元
 	const float aPlantX = static_cast<float>(thePlant->mX) + 40.0f;
 	const float aPlantY = static_cast<float>(thePlant->mY) + 40.0f;
 	for (size_t i = 0; i < sTokens.size();)
 	{
 		const float aDX = sTokens[i].mX - aPlantX;
 		const float aDY = sTokens[i].mY - aPlantY;
-		if (aDX * aDX + aDY * aDY <= 220.0f * 220.0f)
+		if (aDX * aDX + aDY * aDY <= 130.0f * 130.0f)
 		{
-			AddYuan(thePlant->mBoard, 2);
+			thePlant->mFishToken = std::min<int32_t>(300, thePlant->mFishToken + sTokens[i].mValue * 5);
 			sTokens.erase(sTokens.begin() + static_cast<long>(i));
-			FishLog("[token] eaten");
+			FishLog("[token] absorbed total=%d", thePlant->mFishToken);
 			continue;
 		}
 		i++;
@@ -528,27 +703,53 @@ static void UpdateTokens(Plant* thePlant)
 static void UpdateTokenfish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % Rate(600) == 0)
-	{
-		SpawnToken(thePlant);
-	}
-	if (thePlant->mFishAux % Rate(120) != 0)
-	{
-		return;
-	}
-	Zombie* aZombie = FindZombieAhead(thePlant, 500);
+
+	Zombie* aZombie = FindZombieAhead(thePlant, 100);
 	if (aZombie == nullptr)
 	{
 		return;
 	}
-	HitZombie(thePlant, aZombie, 20);
+
+	if (thePlant->mFishAux % RateFor(thePlant, 30) != 0)
+	{
+		return;
+	}
+
+	if (aZombie->mFishToken < 0)
+	{
+		// 第一次被榨：按有没有防具定额度（本体 60，带盆 / 盾 120）
+		const bool aHasArmor = aZombie->mHelmHealth > 0 || aZombie->mShieldHealth > 0;
+		aZombie->mFishToken = aHasArmor ? 120 : 60;
+	}
+
+	// 僵尸的 token 被榨干了就直接揍它
+	if (aZombie->mFishToken <= 0)
+	{
+		HitZombie(thePlant, aZombie, 20);
+		return;
+	}
+
+	aZombie->mFishToken--;
+	// 产 Token：僵尸本体产量高，防具产量中等
+	const bool aArmor = aZombie->mHelmHealth > 0 || aZombie->mShieldHealth > 0;
+	SpawnTokenAt(aZombie->mX + 24.0f, aZombie->mY + 46.0f, aArmor ? 1 : 2);
 	SetState(thePlant, 1);
+	FishLog("[token] drain left=%d armor=%d", aZombie->mFishToken, aArmor ? 1 : 0);
 }
 
 static void UpdateQtanfish(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % Rate(150) != 0)
+	if (sQtanSinger == thePlant && thePlant->mFishState != 0)
+	{
+		SetState(thePlant, 0);
+	}
+	if (thePlant->mFishAux % RateFor(thePlant, 150) != 0)
+	{
+		return;
+	}
+	// 唱歌时会给本行最近的僵尸来一发「音符」
+	if (sQtanSinger != thePlant && sQtanFull <= 0)
 	{
 		return;
 	}
@@ -560,47 +761,113 @@ static void UpdateQtanfish(Plant* thePlant)
 	HitZombie(thePlant, aZombie, 15);
 }
 
+// GPT 画师产卡：优先把种子栏里第一个可用槽换成一张卡；
+// 淌口水（奇怪状态）时给一张随机的其他鱼卡。
+static bool GiveCardToBank(Plant* thePlant, bool theWeird)
+{
+	if (thePlant == nullptr || thePlant->mBoard == nullptr || thePlant->mBoard->mSeedBank == nullptr)
+	{
+		return false;
+	}
+	SeedBank* aBank = thePlant->mBoard->mSeedBank.get();
+	if (aBank->mNumPackets <= 0)
+	{
+		return false;
+	}
+	const SeedType aType = theWeird
+		? cFishExtraCards[RandRangeInt(0, cFishExtraCount - 1)]
+		: SeedType::SEED_BLUEFISH;
+	for (int i = 0; i < aBank->mNumPackets; i++)
+	{
+		SeedPacket& aPacket = aBank->mSeedPackets[i];
+		if (aPacket.mPacketType == aType && !aPacket.mRefreshing)
+		{
+			continue;
+		}
+		aPacket.SetPacketType(aType, SeedType::SEED_NONE);
+		aPacket.mRefreshing = false;
+		aPacket.mRefreshCounter = 0;
+		FishLog("[gpt-card] slot=%d weird=%d type=%d", i, theWeird ? 1 : 0, static_cast<int>(aType));
+		return true;
+	}
+	return false;
+}
+
 static void UpdateGptfish(Plant* thePlant)
 {
-	thePlant->mFishAux++;
-	if (thePlant->mFishAux % 1200 != 0)
+	// mFishTimer：下一次产卡的倒计时（15-40 秒）；mFishAux：已经产出的张数
+	if (thePlant->mFishTimer <= 0)
+	{
+		thePlant->mFishTimer = RandRangeInt(900, 2400);
+	}
+	if (--thePlant->mFishTimer > 0)
 	{
 		return;
 	}
-	SetState(thePlant, 1);
-	// GPT 画师：产一张蓝色大肥鱼卡（把种子栏里最靠前的槽换成可用的蓝色大肥鱼）
-	if (thePlant->mBoard != nullptr && thePlant->mBoard->mSeedBank != nullptr)
+	thePlant->mFishTimer = RandRangeInt(900, 2400);
+
+	const bool aWeird = thePlant->mFishAux >= 3;
+	SetState(thePlant, aWeird ? 3 : 2);
+	GiveCardToBank(thePlant, aWeird);
+	thePlant->mFishAux++;
+	if (thePlant->mFishAux >= 6)
 	{
-		SeedBank* aBank = thePlant->mBoard->mSeedBank.get();
-		for (int i = 0; i < aBank->mNumPackets; i++)
+		// 再产出 3 张奇怪的卡后恢复正常，额度重置
+		thePlant->mFishAux = 0;
+		SetState(thePlant, 0);
+		FishLog("[gpt-card] reset");
+	}
+}
+
+static Plant* FindNeighborPlant(Plant* thePlant, SeedType theSeedType, int theMaxDistance)
+{
+	if (thePlant == nullptr || thePlant->mBoard == nullptr)
+	{
+		return nullptr;
+	}
+	Plant* aBest = nullptr;
+	float aBestDistance = static_cast<float>(theMaxDistance);
+	for (Plant* aPlant : thePlant->mBoard->mPlants)
+	{
+		if (aPlant == nullptr || aPlant == thePlant || aPlant->mSeedType != theSeedType ||
+			aPlant->mPlantHealth <= 0)
 		{
-			SeedPacket& aPacket = aBank->mSeedPackets[i];
-			if (aPacket.mPacketType == SeedType::SEED_BLUEFISH && !aPacket.mRefreshing)
-			{
-				continue;
-			}
-			aPacket.mPacketType = SeedType::SEED_BLUEFISH;
-			aPacket.mRefreshing = false;
-			aPacket.mRefreshCounter = 0;
-			FishLog("[gpt-card] slot=%d", i);
-			break;
+			continue;
+		}
+		const float aDistance = std::abs(static_cast<float>(aPlant->mX - thePlant->mX));
+		if (aDistance <= aBestDistance)
+		{
+			aBest = aPlant;
+			aBestDistance = aDistance;
 		}
 	}
+	return aBest;
 }
 
 static void UpdateEatrice(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % Rate(45) != 0)
+
+	// 吸取周围 3*3 格范围内的 Token
+	if (thePlant->mFishAux % 15 == 0)
+	{
+		AbsorbTokens(thePlant);
+	}
+
+	if (thePlant->mFishAux % RateFor(thePlant, 45) != 0)
 	{
 		return;
 	}
-	UpdateTokens(thePlant);
-	// 电饭煲吃掉的饭变成鲸元
-	if (thePlant->mFishAux % 135 == 0 && thePlant->mBoard != nullptr)
+
+	// 每隔一段时间消耗 25 Token，吐出 100 鲸元
+	if (thePlant->mFishToken >= 25 && thePlant->mBoard != nullptr)
 	{
-		AddYuan(thePlant->mBoard, 1);
+		thePlant->mFishToken -= 25;
+		AddYuan(thePlant->mBoard, 100);
+		FishLog("[eatrice] 100 yuan left=%d", thePlant->mFishToken);
 	}
+
+	// 保护阳光：揍靠近的僵尸
 	Zombie* aZombie = FindZombieAhead(thePlant, 250);
 	if (aZombie == nullptr)
 	{
@@ -616,19 +883,54 @@ static void UpdateUsersunflower(Plant* thePlant)
 	{
 		SetState(thePlant, thePlant->mFishState == 0 ? 1 : 0);
 	}
-	// 用户与向日葵：每 1500 帧给 25 阳光 + 1 鲸元
+	// 用户与向日葵：每 1500 帧产 25 阳光，有几率额外爆出金币
 	if (thePlant->mFishAux % 1500 == 0 && thePlant->mBoard != nullptr)
 	{
 		thePlant->mBoard->mSunMoney += 25;
-		AddYuan(thePlant->mBoard, 1);
+		if (RandRangeInt(0, 5) == 0)
+		{
+			AddYuan(thePlant->mBoard, 25);
+			FishLog("[sunflower] coin +25");
+		}
+		else
+		{
+			AddYuan(thePlant->mBoard, 1);
+		}
 	}
 }
 
 static void UpdateClaude(Plant* thePlant)
 {
 	thePlant->mFishAux++;
-	if (thePlant->mFishAux % Rate(150) != 0)
+	if (thePlant->mFishAux % RateFor(thePlant, 600) != 0)
 	{
+		return;
+	}
+	// 压榨用户两次（20 / 100 元），然后把用户踢飞，生成 200 元和 150 阳光
+	Plant* aUser = FindNeighborPlant(thePlant, SeedType::SEED_USERSUNFLOWER, 90);
+	if (aUser != nullptr && thePlant->mBoard != nullptr)
+	{
+		if (thePlant->mFishPhase == 0)
+		{
+			AddYuan(thePlant->mBoard, 20);
+			thePlant->mFishPhase = 1;
+			FishLog("[claude] squeeze 20");
+		}
+		else if (thePlant->mFishPhase == 1)
+		{
+			AddYuan(thePlant->mBoard, 100);
+			thePlant->mFishPhase = 2;
+			FishLog("[claude] squeeze 100");
+		}
+		else
+		{
+			AddYuan(thePlant->mBoard, 200);
+			thePlant->mBoard->mSunMoney += 150;
+			aUser->mPlantHealth = 0;
+			thePlant->mFishPhase = 0;
+			thePlant->mApp->PlayFoley(FoleyType::FOLEY_BONK);
+			FishLog("[claude] kick user +200 yuan +150 sun");
+		}
 		return;
 	}
 	Zombie* aZombie = FindZombieAhead(thePlant, 450);
@@ -652,6 +954,7 @@ static void UpdateRicecooker(Plant* thePlant)
 		if (thePlant->mBoard->mFishRice < 5)
 		{
 			AddRice(thePlant->mBoard, 1);
+			thePlant->mApp->PlayFoley(FoleyType::FOLEY_CHIME);
 			FishLog("[rice] +1 total=%d", thePlant->mBoard->mFishRice);
 		}
 	}
@@ -769,53 +1072,65 @@ static bool QtanPlay(int theIndex)
 
 	aMusic->SetSongVolume(cQtanSongId, 0.85);
 	aMusic->PlayMusic(cQtanSongId);
-	sQtanPlaying = true;
 	FishLog("[qtan] playing track %d", sQtanIndex);
 	return true;
 }
 
-static bool QtanToggle()
+static bool QtanToggle(Plant* thePlant)
 {
 	QtanScan();
 	Sexy::MusicInterface* aMusic = gSexyAppBase->mMusicInterface.get();
-	if (aMusic == nullptr || sQtanTracks.empty())
+
+	// 场上只能同时有一只 Q弹大肥鱼唱歌
+	if (sQtanSinger != nullptr && sQtanSinger != thePlant)
 	{
-		return false;
+		FishLog("[qtan] another singer, switch");
 	}
 
-	if (sQtanPlaying)
+	if (aMusic == nullptr || sQtanTracks.empty())
+	{
+		// 曲库为空也能 Q弹：增益照常，只是不放歌
+		if (sQtanSinger == thePlant)
+		{
+			sQtanSinger = nullptr;
+			FishLog("[qtan] silent stop");
+		}
+		else
+		{
+			sQtanSinger = thePlant;
+			FishLog("[qtan] silent start");
+		}
+		return true;
+	}
+
+	if (sQtanSinger == thePlant)
 	{
 		aMusic->PauseMusic(cQtanSongId);
-		sQtanPlaying = false;
+		sQtanSinger = nullptr;
 		FishLog("[qtan] pause");
 		return true;
 	}
 
+	sQtanSinger = thePlant;
 	if (sQtanIndex < 0)
 	{
-		return QtanPlay(0);
+		return QtanPlay(0) || true;
 	}
 
 	aMusic->ResumeMusic(cQtanSongId);
-	sQtanPlaying = true;
 	FishLog("[qtan] resume");
 	return true;
 }
 
-static bool QtanNext()
+static bool QtanNext(Plant* thePlant)
 {
 	QtanScan();
+	sQtanSinger = thePlant;
 	if (sQtanTracks.empty())
 	{
 		return false;
 	}
 	return QtanPlay(sQtanIndex + 1);
-}
-
-// 唱歌时全场鱼攻速 +50%：间隔乘 2/3
-static int32_t Rate(int32_t theTicks)
-{
-	return sQtanPlaying ? (theTicks * 2) / 3 : theTicks;
 }
 
 // ---------------------------------------------------------------------------
@@ -931,6 +1246,10 @@ void PlantInit(Plant* thePlant)
 	thePlant->mFishFrame = 0;
 	thePlant->mFishAux = 0;
 	thePlant->mFishAux2 = 0;
+	thePlant->mFishBuff = 0;
+	thePlant->mFishToken = 0;
+	thePlant->mFishTimer = 0;
+	thePlant->mFishPhase = 0;
 
 	if (thePlant->mSeedType == SeedType::SEED_BLUEFISH && RandRangeInt(0, 3) == 0)
 	{
@@ -1190,14 +1509,11 @@ bool GiveFishCard(Board* theBoard)
 
 void OnRicePlanted(Plant* theTargetPlant)
 {
-	if (theTargetPlant == nullptr || !IsFishPlant(theTargetPlant->mSeedType))
+	if (theTargetPlant == nullptr || !IsModSeed(theTargetPlant->mSeedType))
 	{
 		return;
 	}
-	// 白饭 buff：强化 20 秒（1200 帧），期间该鱼伤害翻倍；白饭额外给 100 血上限
-	theTargetPlant->mFishBuff = 1200;
-	theTargetPlant->mPlantHealth += 100;
-	theTargetPlant->mPlantMaxHealth += 100;
+
 	if (theTargetPlant->mBoard != nullptr)
 	{
 		// 有储备大白饭就优先消耗储备，把种饭花的 25 阳光退回去
@@ -1206,7 +1522,59 @@ void OnRicePlanted(Plant* theTargetPlant)
 			theTargetPlant->mBoard->mSunMoney += 25;
 		}
 	}
-	FishLog("[rice-buff] seed=%d hp=%d", (int)theTargetPlant->mSeedType, theTargetPlant->mPlantHealth);
+
+	// 每种鱼吃大白饭的效果都不一样（照 LawnStrings 的文案来）
+	switch (theTargetPlant->mSeedType)
+	{
+	case SeedType::SEED_BLUEFISH:
+		theTargetPlant->mFishBuff = 1;		// 下次攻击炸出三个盆
+		break;
+	case SeedType::SEED_GUNFISH:
+		theTargetPlant->mFishBuff = 1800;	// 低血糖治好，30s 内不犯困、射速提升
+		theTargetPlant->mFishTimer = 0;
+		theTargetPlant->mFishPhase = 0;
+		if (theTargetPlant->mFishState == 3)
+		{
+			SetState(theTargetPlant, 0);
+		}
+		break;
+	case SeedType::SEED_TOKENFISH:
+		theTargetPlant->mFishBuff = 300;	// 鲸鲸无敌，免疫啃食 5s
+		break;
+	case SeedType::SEED_QTANFISH:
+		sQtanFull = 900;					// 全场一起 Q弹 15 秒
+		break;
+	case SeedType::SEED_GPTFISH:
+		theTargetPlant->mFishAux = 3;		// 直接进入淌口水状态
+		SetState(theTargetPlant, 3);
+		break;
+	case SeedType::SEED_EATRICEFISH:
+		theTargetPlant->mFishToken = std::min<int32_t>(300, theTargetPlant->mFishToken + 50);
+		break;
+	case SeedType::SEED_USERSUNFLOWER:
+		if (theTargetPlant->mBoard != nullptr)
+		{
+			theTargetPlant->mBoard->mSunMoney += 50;
+		}
+		break;
+	case SeedType::SEED_CLAUDE:
+		if (theTargetPlant->mBoard != nullptr)
+		{
+			AddYuan(theTargetPlant->mBoard, 100);
+		}
+		break;
+	case SeedType::SEED_RICECOOKER:
+		if (theTargetPlant->mBoard != nullptr)
+		{
+			AddRice(theTargetPlant->mBoard, 1);
+		}
+		break;
+	default:
+		break;
+	}
+
+	FishLog("[rice-buff] seed=%d token=%d hp=%d", static_cast<int>(theTargetPlant->mSeedType),
+		theTargetPlant->mFishToken, theTargetPlant->mPlantHealth);
 }
 
 // ------------------------------------------------------------------ 迷你游戏
@@ -1511,6 +1879,20 @@ static Image* TokenImage()
 	return aImage;
 }
 
+static void DrawFishShots(Graphics* g)
+{
+	if (sBullets.empty())
+	{
+		return;
+	}
+	for (const FishBullet& aBullet : sBullets)
+	{
+		g->SetColor(Color(255, 246, 180, 235));
+		g->FillRect(static_cast<int>(aBullet.mX) - 5, static_cast<int>(aBullet.mY) - 5, 11, 11);
+		g->SetColor(Color(255, 255, 255, 255));
+	}
+}
+
 static void DrawTokens(Graphics* g)
 {
 	Image* aImage = TokenImage();
@@ -1682,6 +2064,7 @@ void DrawHUD(Board* theBoard, Graphics* g)
 		Color(200, 240, 255), DrawStringJustification::DS_ALIGN_LEFT);
 
 	// 场上 Token
+	DrawFishShots(g);
 	DrawTokens(g);
 
 	// 折叠菜单的入口按钮
@@ -1716,9 +2099,14 @@ void DrawHUD(Board* theBoard, Graphics* g)
 			Sexy::FONT_HOUSEOFTERROR16, Color(255, 246, 214), DrawStringJustification::DS_ALIGN_CENTER);
 	}
 
-	// Q弹曲名
+	// Q弹曲名（唱歌中）或「全场 Q弹」剩余时间（吃过白饭）
 	QtanScan();
-	if (sQtanPlaying)
+	if (sQtanFull > 0)
+	{
+		PvzpDrawString(g, std::format("全场Q弹 {}s", sQtanFull / 60), 528, 182, Sexy::FONT_HOUSEOFTERROR16,
+			Color(255, 220, 150), DrawStringJustification::DS_ALIGN_LEFT);
+	}
+	else if (sQtanSinger != nullptr)
 	{
 		PvzpDrawString(g, std::format("♪ {}", QtanTrackName()), 528, 182, Sexy::FONT_HOUSEOFTERROR16,
 			Color(180, 255, 200), DrawStringJustification::DS_ALIGN_LEFT);
@@ -1775,6 +2163,63 @@ static bool BuyCooker(Board* theBoard)
 	return false;
 }
 
+// 锤鱼：按原版文案给每种鱼触发特殊效果
+static bool SmashPlant(Board* theBoard, int x, int y)
+{
+	if (theBoard == nullptr)
+	{
+		return false;
+	}
+	for (Plant* aPlant : theBoard->mPlants)
+	{
+		if (aPlant == nullptr || !IsModSeed(aPlant->mSeedType) || aPlant->mPlantHealth <= 0)
+		{
+			continue;
+		}
+		if (!InRect(x, y, aPlant->mX - 10, aPlant->mY - 20, 104, 130))
+		{
+			continue;
+		}
+
+		switch (aPlant->mSeedType)
+		{
+		case SeedType::SEED_GUNFISH:
+			// 敲睡着的打枪鱼能缩短睡眠
+			if (aPlant->mFishState == 3)
+			{
+				aPlant->mFishTimer = 0;
+				SetState(aPlant, 0);
+				FishLog("[hammer] wake gunfish");
+			}
+			break;
+		case SeedType::SEED_GPTFISH:
+			// 敲正常 GPT 能让她流口水
+			aPlant->mFishAux = 3;
+			SetState(aPlant, 3);
+			FishLog("[hammer] gpt drool");
+			break;
+		case SeedType::SEED_EATRICEFISH:
+			// 敲干饭鱼能取出储存的 Token
+			{
+				const int32_t aSpit = std::min<int32_t>(aPlant->mFishToken, 100);
+				aPlant->mFishToken -= aSpit;
+				for (int i = 0; i < aSpit / 10; i++)
+				{
+					SpawnTokenAt(aPlant->mX + 16.0f + static_cast<float>(i) * 14.0f, aPlant->mY + 46.0f, 2);
+				}
+				FishLog("[hammer] eatrice spit %d left=%d", aSpit, aPlant->mFishToken);
+			}
+			break;
+		default:
+			break;
+		}
+
+		theBoard->mApp->PlayFoley(FoleyType::FOLEY_GRAVEBUSTERCHOMP);
+		return true;
+	}
+	return false;
+}
+
 static bool SmashZombie(Board* theBoard, int x, int y)
 {
 	for (Zombie* aZombie : theBoard->mZombies)
@@ -1826,7 +2271,7 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 			if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH &&
 				InRect(x, y, aPlant->mX - 20, aPlant->mY - 20, 120, 130))
 			{
-				return QtanNext();
+				return QtanNext(aPlant);
 			}
 		}
 		return false;
@@ -1897,18 +2342,19 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		return true;
 	}
 
-	// 锤子已举起：点僵尸砸死
+	// 锤子已举起：点鱼触发特殊效果，点僵尸直接砸
 	if (sHammerArmed)
 	{
-		if (theBoard->mFishYuan < cHammerCost)
+		if (theBoard->mFishYuan < cHammerCost || sHammerCooldown > 0)
 		{
 			sHammerArmed = false;
 			return true;
 		}
-		if (SmashZombie(theBoard, x, y))
+		if (SmashPlant(theBoard, x, y) || SmashZombie(theBoard, x, y))
 		{
 			SpendYuan(theBoard, cHammerCost);
 			sHammerArmed = false;
+			sHammerCooldown = cHammerCooldown;
 		}
 		return true;
 	}
@@ -1965,7 +2411,7 @@ bool MouseDown(Board* theBoard, int x, int y, int theClickCount)
 		if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH &&
 			InRect(x, y, aPlant->mX - 20, aPlant->mY - 20, 120, 130))
 		{
-			return QtanToggle();
+			return QtanToggle(aPlant);
 		}
 	}
 
@@ -1990,15 +2436,31 @@ void TickBoard(Board* theBoard)
 	}
 	UpdateBalls(theBoard);
 	UpdateCoins(theBoard);
+	UpdateBullets(theBoard);
+
+	if (sHammerCooldown > 0)
+	{
+		--sHammerCooldown;
+	}
+	if (sQtanFull > 0)
+	{
+		--sQtanFull;
+	}
+	// 唱歌的那只鱼死了就自动停
+	if (sQtanSinger != nullptr && sQtanSinger->mPlantHealth <= 0)
+	{
+		sQtanSinger = nullptr;
+	}
 
 	// 每 600 帧打一条全局状态，方便无显示器冒烟时判断关卡是否真的在推进
 	static int32_t sStatTick = 0;
 	sStatTick++;
 	if (sStatTick % 600 == 0)
 	{
-		FishLog("[stat] main=%d zombies=%d plants=%d sun=%d yuan=%d rice=%d tokens=%d", theBoard->mMainCounter,
-			static_cast<int>(theBoard->mZombies.mSize), static_cast<int>(theBoard->mPlants.mSize),
-			theBoard->mSunMoney, theBoard->mFishYuan, theBoard->mFishRice, static_cast<int>(sTokens.size()));
+		FishLog("[stat] main=%d zombies=%d plants=%d sun=%d yuan=%d rice=%d tokens=%d bullets=%d",
+			theBoard->mMainCounter, static_cast<int>(theBoard->mZombies.mSize),
+			static_cast<int>(theBoard->mPlants.mSize), theBoard->mSunMoney, theBoard->mFishYuan,
+			theBoard->mFishRice, static_cast<int>(sTokens.size()), static_cast<int>(sBullets.size()));
 	}
 
 	// Token 寿命
@@ -2012,17 +2474,17 @@ void TickBoard(Board* theBoard)
 		i++;
 	}
 
-	// 唱歌时回血：每 90 帧给受伤的鱼 +1 血
+	// Q弹激励：被激励的植物每秒回 20 血
 	static int32_t sHealTick = 0;
 	sHealTick++;
-	if (sQtanPlaying && sHealTick % 90 == 0)
+	if (sHealTick % 60 == 0)
 	{
 		for (Plant* aPlant : theBoard->mPlants)
 		{
 			if (aPlant != nullptr && IsFishPlant(aPlant->mSeedType) && aPlant->mPlantHealth > 0 &&
-				aPlant->mPlantHealth < aPlant->mPlantMaxHealth)
+				aPlant->mPlantHealth < aPlant->mPlantMaxHealth && IsQtanBuffed(aPlant))
 			{
-				aPlant->mPlantHealth++;
+				aPlant->mPlantHealth = std::min(aPlant->mPlantMaxHealth, aPlant->mPlantHealth + 20);
 			}
 		}
 	}
@@ -2031,8 +2493,12 @@ void TickBoard(Board* theBoard)
 void ResetTokens()
 {
 	sTokens.clear();
+	sBullets.clear();
 	sBalls.clear();
 	sCoins.clear();
+	sQtanSinger = nullptr;
+	sQtanFull = 0;
+	sHammerCooldown = 0;
 	sKickAiming = false;
 	sKickPhase = 0;
 	sKickHits = 0;
@@ -2206,12 +2672,34 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 	}
 
 	case 5:
-		FishLog("[autotest] qtan toggle=%d tracks", QtanToggle() ? 1 : 0);
+	{
+		Plant* aQtan = nullptr;
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH)
+			{
+				aQtan = aPlant;
+				break;
+			}
+		}
+		FishLog("[autotest] qtan toggle=%d singer=%d", QtanToggle(aQtan) ? 1 : 0, aQtan != nullptr ? 1 : 0);
 		break;
+	}
 
 	case 6:
-		FishLog("[autotest] qtan next=%d", QtanNext() ? 1 : 0);
+	{
+		Plant* aQtan = nullptr;
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH)
+			{
+				aQtan = aPlant;
+				break;
+			}
+		}
+		FishLog("[autotest] qtan next=%d", QtanNext(aQtan) ? 1 : 0);
 		break;
+	}
 
 	case 7:
 	{
@@ -2247,6 +2735,55 @@ void AutoTest(LawnApp* theApp, Board* theBoard)
 		StartCoinGame(theBoard);
 		FishLog("[autotest] coin game started");
 		break;
+
+	case 10:
+	{
+		// 锤鱼：打枪鱼缩短睡眠、GPT 流口水、干饭鱼吐 Token
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant == nullptr)
+			{
+				continue;
+			}
+			if (aPlant->mSeedType == SeedType::SEED_GUNFISH || aPlant->mSeedType == SeedType::SEED_GPTFISH ||
+				aPlant->mSeedType == SeedType::SEED_EATRICEFISH)
+			{
+				const bool aHit = SmashPlant(theBoard, aPlant->mX + 40, aPlant->mY + 50);
+				FishLog("[autotest] hammer seed=%d hit=%d", static_cast<int>(aPlant->mSeedType), aHit ? 1 : 0);
+			}
+		}
+		break;
+	}
+
+	case 11:
+	{
+		// 白饭喂给蓝色大肥鱼：下一击三个盆
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_BLUEFISH)
+			{
+				OnRicePlanted(aPlant);
+				FishLog("[autotest] bluefish rice buff=%d", aPlant->mFishBuff);
+				break;
+			}
+		}
+		break;
+	}
+
+	case 12:
+	{
+		// 白饭喂给 Q弹鱼：全屏 Q弹 15 秒
+		for (Plant* aPlant : theBoard->mPlants)
+		{
+			if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_QTANFISH)
+			{
+				OnRicePlanted(aPlant);
+				FishLog("[autotest] qtan full=%d singer=%d", sQtanFull, sQtanSinger != nullptr ? 1 : 0);
+				break;
+			}
+		}
+		break;
+	}
 
 	default:
 		break;
@@ -2312,7 +2849,7 @@ void DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeigh
 		theGraphics->SetColorizeImages(false);
 	}
 
-	// 游动的蓝色大肥鱼：在「点击开始」上方来回游，三只错开位置与大小
+	// 游动的蓝色大肥鱼：在天空区域来回游，三只错开位置与大小
 	for (int32_t i = 0; i < 3; i++)
 	{
 		const int32_t aFrame = (sTitleTick / 6 + i * 16) % 49;
@@ -2321,14 +2858,14 @@ void DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeigh
 		{
 			continue;
 		}
-		const int aW = 96 + i * 18;
+		const int aW = 86 + i * 20;
 		const int aH = aFish->mHeight * aW / aFish->mWidth;
 		const float aSpan = static_cast<float>(theWidth + aW * 2);
 		const float aSpeed = 1.1f + 0.5f * static_cast<float>(i);
 		float aX = std::fmod(sTitleTick * aSpeed + i * 280.0f, aSpan) - aW;
-		const float aY = static_cast<float>(theHeight - 150 + i * 16);
+		const float aY = static_cast<float>(286 + i * 34);
 		theGraphics->SetColorizeImages(true);
-		theGraphics->SetColor(Color(255, 255, 255, 225));
+		theGraphics->SetColor(Color(255, 255, 255, 205));
 		theGraphics->DrawImage(aFish, static_cast<int>(aX), static_cast<int>(aY), aW, aH);
 		theGraphics->SetColorizeImages(false);
 	}
@@ -2342,6 +2879,45 @@ void DrawTitleForeground(Sexy::Graphics* theGraphics, int theWidth, int theHeigh
 		theGraphics->SetColorizeImages(true);
 		theGraphics->SetColor(Color(255, 255, 255, 190));
 		theGraphics->DrawImage(aSign, theWidth - aSW - 10, theHeight - aSH - 8, aSW, aSH);
+		theGraphics->SetColorizeImages(false);
+	}
+}
+
+bool BlockZombieBite(Plant* thePlant)
+{
+	if (thePlant == nullptr || thePlant->mSeedType != SeedType::SEED_TOKENFISH)
+	{
+		return false;
+	}
+	return thePlant->mFishBuff > 0;
+}
+
+// 主菜单装饰：原版墓地菜单上叠几只云里游的蓝色大肥鱼，别盖住按钮
+void DrawMenuDecoration(Sexy::Graphics* theGraphics, int theWidth, int theHeight)
+{
+	if (theGraphics == nullptr)
+	{
+		return;
+	}
+	static int32_t sMenuTick = 0;
+	sMenuTick++;
+	for (int32_t i = 0; i < 3; i++)
+	{
+		const int32_t aFrame = (sMenuTick / 7 + i * 19) % 49;
+		Image* aFish = LoadFrame(SeedType::SEED_BLUEFISH, 0, aFrame);
+		if (aFish == nullptr)
+		{
+			continue;
+		}
+		const int aW = 74 + i * 16;
+		const int aH = aFish->mHeight * aW / aFish->mWidth;
+		const float aSpan = static_cast<float>(theWidth + aW * 2);
+		const float aSpeed = 0.9f + 0.4f * static_cast<float>(i);
+		const float aX = std::fmod(sMenuTick * aSpeed + i * 320.0f, aSpan) - aW;
+		const float aY = static_cast<float>(theHeight - 132 - i * 30);
+		theGraphics->SetColorizeImages(true);
+		theGraphics->SetColor(Color(255, 255, 255, 175));
+		theGraphics->DrawImage(aFish, static_cast<int>(aX), static_cast<int>(aY), aW, aH);
 		theGraphics->SetColorizeImages(false);
 	}
 }

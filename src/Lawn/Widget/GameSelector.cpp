@@ -21,6 +21,7 @@
 
 #include "../Board.h"
 #include "../LawnCommon.h"
+#include "../FishMod.h"
 #include "GameButton.h"
 #include "StoreScreen.h"
 #include "ZombatarWidget.h"
@@ -553,6 +554,9 @@ void GameSelector::Draw(Graphics* g)
 	for (int i = 0; i < 6; i++)
 		mApp->ReanimationGet(mCloudReanimID[i])->Draw(g);
 	aSelectorReanim->DrawRenderGroup(g, RENDER_GROUP_NORMAL);
+
+	// 大肥鱼版：墓地背景上叠几只游动的蓝色大肥鱼
+	FishMod::DrawMenuDecoration(g, mWidth, mHeight);
 
 	if (mSelectorState == SelectorAnimState::SELECTOR_OPEN)
 	{

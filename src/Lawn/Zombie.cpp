@@ -24,6 +24,7 @@
 
 #include "Plant.h"
 #include "Board.h"
+#include "FishMod.h"
 #include "../ConstEnums.h"
 #include "Zombie.h"
 #include "Cutscene.h"
@@ -208,6 +209,7 @@ void Zombie::ZombieInitialize(int theRow, ZombieType theType, bool theVariant, Z
 	mUseLadderCol = -1;
 	mShieldHealth = 0;
 	mHelmHealth = 0;
+	mFishToken = -1;
 	mAltitude = 0.0f;
 	mFlyingHealth = 0;
 	mOriginalAnimRate = 0.0f;
@@ -7099,6 +7101,12 @@ void Zombie::EatPlant(Plant* thePlant)
 		{
 			mBoard->AddCoin(thePlant->mX, thePlant->mY, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT);
 		}
+	}
+
+	if (FishMod::BlockZombieBite(thePlant))
+	{
+		// 大肥鱼 MOD：吃了大白饭的 token 鱼短时间无敌，啃不动
+		return;
 	}
 
 	thePlant->mPlantHealth -= DAMAGE_PER_EAT;
